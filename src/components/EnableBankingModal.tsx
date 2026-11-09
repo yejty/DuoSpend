@@ -34,6 +34,7 @@ interface EnableBankingModalProps {
 }
 
 const SUPPORTED_BANKS = [
+  { id: 'mock', name: 'Mock ASPSP', code: '0000', color: '#6366f1', badge: 'Enable Banking Sandbox' },
   { id: 'tatra', name: 'Tatra banka', code: '1100', color: '#000000', badge: 'Raiffeisen Group' },
   { id: 'vub', name: 'VÚB banka', code: '0200', color: '#003882', badge: 'Intesa Sanpaolo' },
   { id: 'csob', name: 'ČSOB', code: '7500', color: '#0066b3', badge: 'KBC Group' },
@@ -53,7 +54,7 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
   onSyncAllAccounts,
   onConnectNewBank,
 }) => {
-  const [activeStep, setActiveStep] = useState<'status' | 'connect'>('status');
+  const [activeStep, setActiveStep] = useState<'status' | 'connect' | 'guide'>('status');
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -99,13 +100,17 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
 
     // Simulate PSD2 AISP authorization redirect & token fetch
     setTimeout(() => {
-      const generatedIban = `SK${Math.floor(10 + Math.random() * 89)} ${bank.code} 0000 00${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)}`;
+      const isMock = bank.id === 'mock';
+      const generatedIban = isMock
+        ? 'FI89 0000 0012 3456 78'
+        : `SK${Math.floor(10 + Math.random() * 89)} ${bank.code} 0000 00${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)}`;
+
       onConnectNewBank({
         institution: bank.name,
         accountName: accountName.trim() || `${bank.name} ${selectedOwner === 'joint' ? 'Spoločný' : selectedOwner === 'partner1' ? p1.name : p2.name}`,
         ownerId: selectedOwner,
         accountType: accountType,
-        initialBalance: Math.round((800 + Math.random() * 2200) * 100) / 100,
+        initialBalance: isMock ? 2450.00 : Math.round((800 + Math.random() * 2200) * 100) / 100,
         iban: generatedIban,
       });
 
@@ -175,6 +180,16 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Pripojiť novú banku</span>
+          </button>
+          <button
+            onClick={() => setActiveStep('guide')}
+            className={`pb-2.5 px-3 border-b-2 transition flex items-center gap-1.5 ${
+              activeStep === 'guide'
+                ? 'border-sky-400 text-white font-semibold'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <span>Ako prejsť na Live Banking</span>
           </button>
         </div>
 
@@ -263,7 +278,7 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
                 })}
               </div>
             </>
-          ) : (
+          ) : activeStep === 'connect' ? (
             /* Connect New Bank Form */
             <div className="space-y-4">
               <div>
@@ -375,6 +390,59 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
                       <ArrowRight className="w-3.5 h-3.5" />
                     </>
                   )}
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* Guide View */
+            <div className="space-y-4 text-xs">
+              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-indigo-400" />
+                  <h4 className="text-sm font-bold text-white">1. Krok: Otestovanie v Sandboxe (Mock ASPSP)</h4>
+                </div>
+                <p className="text-neutral-300 leading-relaxed">
+                  Sandbox slúži na bezpečné otestovanie pripojenia s fiktívnymi údajmi bez potreby prihlasovania sa do skutočnej banky. V Enable Banking máte vytvorenú Sandbox aplikáciu a privátny kľúč.
+                </p>
+                <div className="bg-neutral-900 p-3 rounded-lg border border-neutral-800 font-mono text-[11px] text-neutral-400">
+                  <div>Prostredie: <span className="text-indigo-400">Sandbox</span></div>
+                  <div>Testovacia banka: <span className="text-white">Mock ASPSP</span></div>
+                  <div>Prihlasovacie údaje: <span className="text-emerald-400">Nevyžadujú sa (automatické schválenie)</span></div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <h4 className="text-sm font-bold text-white">2. Krok: Ako prejsť na Live Banking (skutočné banky)</h4>
+                </div>
+                <p className="text-neutral-300 leading-relaxed">
+                  Pre pripojenie skutočných účtov (Tatra banka, VÚB, SLSP, ČSOB) je potrebné v Enable Banking prejsť zo Sandboxu do Live:
+                </p>
+                <ol className="list-decimal list-inside space-y-1.5 text-neutral-400 text-[11px] leading-relaxed">
+                  <li>Prihláste sa do <strong className="text-neutral-200">Enable Banking Control Panel</strong>.</li>
+                  <li>Prepnite prostredie v hornej lište zo <strong className="text-indigo-300">Sandbox</strong> na <strong className="text-emerald-300">Production / Live</strong>.</li>
+                  <li>Zaregistrujte novú aplikáciu pre Production a stiahnite si nový privátny kľúč (napr. <strong className="text-neutral-200">live-key.pem</strong>).</li>
+                  <li>Enable Banking overí vašu registráciu a sprístupní licenčné AISP napojenie na slovenské banky.</li>
+                </ol>
+              </div>
+
+              <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-sky-300">Vyskúšať Mock ASPSP priamo v aplikácii</div>
+                  <div className="text-[11px] text-neutral-400 mt-0.5">
+                    Môžete kliknúť na Pripojiť novú banku a vybrať Mock ASPSP
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    setSelectedBankId('mock');
+                    setAccountName('Mock ASPSP Sandbox Test');
+                    setActiveStep('connect');
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold text-xs transition"
+                >
+                  Vybrať Mock ASPSP
                 </button>
               </div>
             </div>
