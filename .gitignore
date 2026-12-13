@@ -10,3 +10,6 @@ coverage/
 # Enable Banking: lokálne session a privátne kľúče
 .data/
 *.pem
+
+# Nasadenie na server
+keys/

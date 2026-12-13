@@ -4,6 +4,8 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import { registerEnableBankingRoutes } from './server/enableBanking';
+import { registerDataRoutes } from './server/dataStore';
+import { hostGuard } from './server/hostGuard';
 
 dotenv.config();
 
@@ -13,9 +15,11 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
 // Predvolene len lokálne (127.0.0.1) – server nemá prihlasovanie a pracuje s bankovými dátami.
-// Pri nasadení do kontajnera/cloudu nastavte HOST=0.0.0.0 a doplňte autentifikáciu.
+// HOST=0.0.0.0 nastavujte len v dôveryhodnej sieti (domáca Wi-Fi / Tailscale), nikdy na verejnom internete.
 const HOST = process.env.HOST || '127.0.0.1';
 
+app.disable('x-powered-by');
+app.use(hostGuard());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -45,6 +49,9 @@ app.get('/api/health', (req, res) => {
 
 // Enable Banking (PSD2) – skutočné pripojenie bánk
 registerEnableBankingRoutes(app);
+
+// Spoločné dáta páru uložené na serveri
+registerDataRoutes(app);
 
 // 2. Parse PDF / Document Bank Statement
 app.post('/api/statements/parse', async (req, res) => {

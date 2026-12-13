@@ -5,7 +5,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { BankAccount, Category, MonthlyIncomeRecord, OwnerId, PartnerProfile, SavingsItem, Transaction } from './types';
-import { initialAccounts, initialMonthlyIncomes, initialPartners, initialSavings, initialTransactions } from './data/initialData';
 import { Header, TabId } from './components/Header';
 import { OverviewTab } from './components/OverviewTab';
 import { AccountsTab } from './components/AccountsTab';
@@ -22,6 +21,7 @@ import { CoupleSettingsModal } from './components/CoupleSettingsModal';
 import { EnableBankingModal } from './components/EnableBankingModal';
 import { WarrantyArchiveModal } from './components/WarrantyArchiveModal';
 import { bankingApi, BankImportResult, BankTx, maskIban } from './utils/banking';
+import { useServerSync } from './utils/serverSync';
 
 const STORAGE_KEY_ACCOUNTS = 'duospend_sk_accounts_v2';
 const STORAGE_KEY_TXS = 'duospend_sk_transactions_v2';
@@ -29,6 +29,56 @@ const STORAGE_KEY_PARTNERS = 'duospend_sk_partners_v2';
 const STORAGE_KEY_INCOMES = 'duospend_sk_incomes_v2';
 const STORAGE_KEY_SAVINGS = 'duospend_sk_savings_v1';
 const STORAGE_KEY_AI_ENABLED = 'duospend_ai_enabled';
+
+// Staré dáta z localStorage sa už nezapisujú – čítajú sa len pri prvom nahraní na server (migrácia).
+function readLegacy<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// Prázdny štart: nový server bez dát z prehliadača začína bez ukážkových dát
+const EMPTY_PARTNERS: PartnerProfile[] = [
+  { id: 'partner1', name: 'Partner A', avatarColor: '#8b5cf6', defaultMonthlyIncome: 0 },
+  { id: 'partner2', name: 'Partner B', avatarColor: '#f59e0b', defaultMonthlyIncome: 0 },
+];
+const isUnconfiguredCouple = (list: PartnerProfile[]) =>
+  list.length > 0 && list.every((p) => EMPTY_PARTNERS.some((e) => e.id === p.id && e.name === p.name));
+
+const normalizePartners = (list: PartnerProfile[]): PartnerProfile[] =>
+  list.map((p) => {
+    let name = p.name;
+    if (p.id === 'partner1' && (name === 'Alex' || name === 'Osoba 1' || name === 'Partner 1')) name = 'Daniel';
+    if (p.id === 'partner2' && (name === 'Sam' || name === 'Osoba 2' || name === 'Partner 2')) name = 'Janka';
+    const avatarColor = p.id === 'partner1' ? '#8b5cf6' : '#f59e0b';
+    return { ...p, name, avatarColor };
+  });
+
+const normalizeAccounts = (list: BankAccount[]): BankAccount[] =>
+  list.map((a) => {
+    let name = a.name;
+    if (name.includes('Alex')) name = name.replace('Alex', 'Daniel');
+    if (name.includes('Sam')) name = name.replace('Sam', 'Janka');
+    let color = a.color;
+    if (a.ownerId === 'joint') color = '#0284c7';
+    if (a.ownerId === 'partner1') color = '#8b5cf6';
+    if (a.ownerId === 'partner2') color = '#f59e0b';
+    return { ...a, name, color };
+  });
+
+const normalizeTransactions = (list: Transaction[]): Transaction[] =>
+  list.map((tx) => {
+    let desc = tx.description;
+    if (desc.includes('Alex')) desc = desc.replace('Alex', 'Daniel');
+    if (desc.includes('Sam')) desc = desc.replace('Sam', 'Janka');
+    let note = tx.note;
+    if (note?.includes('Alex')) note = note.replace('Alex', 'Daniel');
+    if (note?.includes('Sam')) note = note.replace('Sam', 'Janka');
+    return { ...tx, description: desc, note };
+  });
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
@@ -64,125 +114,32 @@ export default function App() {
   }, [aiEnabled]);
   const [bankingNotice, setBankingNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
-  // Core Financial State with migration for Daniel & Janka
-  const [partners, setPartners] = useState<PartnerProfile[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_PARTNERS);
-      const parsed: PartnerProfile[] = saved ? JSON.parse(saved) : initialPartners;
-      return parsed.map((p) => {
-        let name = p.name;
-        if (p.id === 'partner1' && (name === 'Alex' || name === 'Osoba 1' || name === 'Partner 1')) {
-          name = 'Daniel';
-        }
-        if (p.id === 'partner2' && (name === 'Sam' || name === 'Osoba 2' || name === 'Partner 2')) {
-          name = 'Janka';
-        }
-        const avatarColor = p.id === 'partner1' ? '#8b5cf6' : '#f59e0b';
-        return { ...p, name, avatarColor };
-      });
-    } catch {
-      return initialPartners;
-    }
-  });
+  // Spoločné dáta páru – zdroj pravdy je server (/api/data)
+  const [partners, setPartners] = useState<PartnerProfile[]>(() =>
+    normalizePartners(readLegacy(STORAGE_KEY_PARTNERS, EMPTY_PARTNERS))
+  );
+  const [accounts, setAccounts] = useState<BankAccount[]>(() =>
+    normalizeAccounts(readLegacy<BankAccount[]>(STORAGE_KEY_ACCOUNTS, []))
+  );
+  const [transactions, setTransactions] = useState<Transaction[]>(() =>
+    normalizeTransactions(readLegacy<Transaction[]>(STORAGE_KEY_TXS, []))
+  );
+  const [monthlyIncomes, setMonthlyIncomes] = useState<MonthlyIncomeRecord[]>(() =>
+    readLegacy<MonthlyIncomeRecord[]>(STORAGE_KEY_INCOMES, [])
+  );
+  const [savings, setSavings] = useState<SavingsItem[]>(() => readLegacy<SavingsItem[]>(STORAGE_KEY_SAVINGS, []));
 
-  const [accounts, setAccounts] = useState<BankAccount[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_ACCOUNTS);
-      const parsed: BankAccount[] = saved ? JSON.parse(saved) : initialAccounts;
-      return parsed.map((a) => {
-        let name = a.name;
-        if (name.includes('Alex')) name = name.replace('Alex', 'Daniel');
-        if (name.includes('Sam')) name = name.replace('Sam', 'Janka');
-
-        let color = a.color;
-        if (a.ownerId === 'joint') color = '#0284c7';
-        if (a.ownerId === 'partner1') color = '#8b5cf6';
-        if (a.ownerId === 'partner2') color = '#f59e0b';
-
-        return { ...a, name, color };
-      });
-    } catch {
-      return initialAccounts;
-    }
-  });
-
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_TXS);
-      const parsed: Transaction[] = saved ? JSON.parse(saved) : initialTransactions;
-      return parsed.map((tx) => {
-        let desc = tx.description;
-        if (desc.includes('Alex')) desc = desc.replace('Alex', 'Daniel');
-        if (desc.includes('Sam')) desc = desc.replace('Sam', 'Janka');
-        let note = tx.note;
-        if (note?.includes('Alex')) note = note.replace('Alex', 'Daniel');
-        if (note?.includes('Sam')) note = note.replace('Sam', 'Janka');
-        return { ...tx, description: desc, note };
-      });
-    } catch {
-      return initialTransactions;
-    }
-  });
-
-  const [monthlyIncomes, setMonthlyIncomes] = useState<MonthlyIncomeRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_INCOMES);
-      return saved ? JSON.parse(saved) : initialMonthlyIncomes;
-    } catch {
-      return initialMonthlyIncomes;
-    }
-  });
-
-  // Savings State
-  const [savings, setSavings] = useState<SavingsItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_SAVINGS);
-      return saved ? JSON.parse(saved) : initialSavings;
-    } catch {
-      return initialSavings;
-    }
-  });
-
-  // LocalStorage sync
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_PARTNERS, JSON.stringify(partners));
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
-    }
-  }, [partners]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(accounts));
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
-    }
-  }, [accounts]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_TXS, JSON.stringify(transactions));
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
-    }
-  }, [transactions]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_INCOMES, JSON.stringify(monthlyIncomes));
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
-    }
-  }, [monthlyIncomes]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_SAVINGS, JSON.stringify(savings));
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
-    }
-  }, [savings]);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const sync = useServerSync(
+    {
+      partners: { value: partners, set: setPartners, normalize: normalizePartners },
+      accounts: { value: accounts, set: setAccounts, normalize: normalizeAccounts },
+      transactions: { value: transactions, set: setTransactions, normalize: normalizeTransactions },
+      monthlyIncomes: { value: monthlyIncomes, set: setMonthlyIncomes },
+      savings: { value: savings, set: setSavings },
+    },
+    setSyncNotice
+  );
 
   // Account Management
   const handleToggleAccountType = (accountId: string) => {
@@ -418,9 +375,22 @@ export default function App() {
   };
 
   // Návrat z banky: /?banking_import=... alebo /?banking_error=...
+  // Prvé spustenie s prázdnymi dátami: rovno otvoríme nastavenia páru (mená a príjmy)
+  const setupPrompted = useRef(false);
+  useEffect(() => {
+    if (sync.status !== 'ready' || setupPrompted.current) return;
+    setupPrompted.current = true;
+    if (isUnconfiguredCouple(partners) && accounts.length === 0 && transactions.length === 0) {
+      setSyncNotice('Vitajte v DuoSpend! Zadajte mená a mesačné príjmy, potom pripojte banku cez „+ Pridať“ → Pripojiť banku.');
+      setIsSettingsModalOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync.status]);
+
   const bankReturnHandled = useRef(false);
   useEffect(() => {
-    if (bankReturnHandled.current) return;
+    // Počkáme na dáta zo servera, inak by sa import zlúčil so zastaraným stavom
+    if (sync.status !== 'ready' || bankReturnHandled.current) return;
     bankReturnHandled.current = true;
     const params = new URLSearchParams(window.location.search);
     const importId = params.get('banking_import');
@@ -442,25 +412,29 @@ export default function App() {
       })
       .catch((e) => setBankingNotice({ type: 'error', text: e.message }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [sync.status]);
 
   const warrantiesCount = transactions.filter((t) => t.warranty?.isWarranty).length;
 
-  // Reset to default sample
-  const handleResetSampleData = () => {
-    if (confirm('Obnoviť počiatočné ukážkové slovenské dáta páru: Daniel & Janka v EUR?')) {
-      setPartners(initialPartners);
-      setAccounts(initialAccounts);
-      setTransactions(initialTransactions);
-      setMonthlyIncomes(initialMonthlyIncomes);
-      setSavings(initialSavings);
-      localStorage.removeItem(STORAGE_KEY_ACCOUNTS);
-      localStorage.removeItem(STORAGE_KEY_TXS);
-      localStorage.removeItem(STORAGE_KEY_PARTNERS);
-      localStorage.removeItem(STORAGE_KEY_INCOMES);
-      localStorage.removeItem(STORAGE_KEY_SAVINGS);
-    }
-  };
+  if (sync.status !== 'ready') {
+    return (
+      <div className="min-h-screen bg-neutral-950 text-neutral-300 flex items-center justify-center p-6 font-sans">
+        {sync.status === 'loading' ? (
+          <p className="text-sm text-neutral-400">Načítavam dáta zo servera…</p>
+        ) : (
+          <div className="max-w-sm text-center space-y-4">
+            <p className="text-sm">Nepodarilo sa spojiť so serverom DuoSpend. Skontroluj, či server beží a si v domácej sieti.</p>
+            <button
+              onClick={() => void sync.reload()}
+              className="px-4 py-2 rounded-lg bg-neutral-100 text-neutral-900 text-sm font-medium hover:bg-white"
+            >
+              Skúsiť znova
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-neutral-800 selection:text-white">
@@ -483,6 +457,21 @@ export default function App() {
 
       {/* Main View */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+        {(sync.saveError || syncNotice) && (
+          <div
+            role="status"
+            className={`mb-5 flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
+              sync.saveError ? 'border-red-900 bg-red-950/40 text-red-200' : 'border-amber-900 bg-amber-950/40 text-amber-200'
+            }`}
+          >
+            <span>{sync.saveError || syncNotice}</span>
+            {!sync.saveError && (
+              <button onClick={() => setSyncNotice(null)} className="text-amber-300 hover:text-white" aria-label="Zavrieť">
+                ×
+              </button>
+            )}
+          </div>
+        )}
         {(activeTab === 'analytics' || activeTab === 'trends') && (
           <div className="inline-flex p-1 mb-5 rounded-lg bg-neutral-900 border border-neutral-800 text-sm">
             {([
@@ -579,9 +568,6 @@ export default function App() {
       <footer className="border-t border-neutral-900 py-4 text-xs text-neutral-600">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-2">
           <span>DuoSpend</span>
-          <button onClick={handleResetSampleData} className="hover:text-neutral-300 transition">
-            Obnoviť ukážkové dáta
-          </button>
         </div>
       </footer>
 
@@ -603,6 +589,8 @@ export default function App() {
       />
 
       <AddTransactionModal
+        // nový formulár pri každom otvorení – vždy s aktuálnymi dátami zo servera
+        key={isManualModalOpen ? 'manual-open' : 'manual-closed'}
         isOpen={isManualModalOpen}
         onClose={() => setIsManualModalOpen(false)}
         accounts={accounts}
@@ -647,6 +635,8 @@ export default function App() {
       />
 
       <CoupleSettingsModal
+        // nový formulár pri každom otvorení – vždy s aktuálnymi dátami zo servera
+        key={isSettingsModalOpen ? 'settings-open' : 'settings-closed'}
         isOpen={isSettingsModalOpen}
         onClose={() => setIsSettingsModalOpen(false)}
         partners={partners}

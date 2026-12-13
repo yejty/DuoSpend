@@ -13,7 +13,7 @@ import path from 'path';
 import type { Express, Request, Response } from 'express';
 
 const API_BASE = 'https://api.enablebanking.com';
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), '.data'));
 const STORE_FILE = path.join(DATA_DIR, 'banking.json');
 const STATE_TTL_MS = 15 * 60 * 1000;
 

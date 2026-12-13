@@ -79,8 +79,8 @@ export const TrendsTab: React.FC<TrendsTabProps> = ({
   // Active Income helper
   const getIncomeForMonth = (monthKey: string) => {
     const rec = monthlyIncomes?.find(inc => inc.month === monthKey);
-    const defP1 = partners.find(p => p.id === 'partner1')?.defaultMonthlyIncome || 2400;
-    const defP2 = partners.find(p => p.id === 'partner2')?.defaultMonthlyIncome || 1600;
+    const defP1 = partners.find(p => p.id === 'partner1')?.defaultMonthlyIncome ?? 0;
+    const defP2 = partners.find(p => p.id === 'partner2')?.defaultMonthlyIncome ?? 0;
 
     if (rec) {
       if (scope === 'individual') {

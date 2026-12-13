@@ -1,0 +1,23 @@
+services:
+  duospend:
+    build: .
+    container_name: duospend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Apka nemá prihlasovanie – je dostupná z domácej Wi-Fi (http://<IP servera>:3080)
+      # a cez `tailscale serve` (HTTPS v tailnete, potrebné pre návrat z banky).
+      # Port nikdy nepresmerovávaj na routeri do internetu.
+      HOST: 0.0.0.0
+      PORT: 3000 # port vnútri kontajnera; port na serveri je nižšie
+      DATA_DIR: /data
+      ENABLE_BANKING_PRIVATE_KEY_PATH: /run/secrets/enablebanking.pem
+    ports:
+      # Port na serveri: 3080 (zmeníš cez DUOSPEND_PORT v .env). 3000 už používa iná služba.
+      - "${DUOSPEND_PORT:-3080}:3000"
+    volumes:
+      - duospend-data:/data
+      - ./keys/enablebanking.pem:/run/secrets/enablebanking.pem:ro
+
+volumes:
+  duospend-data:
