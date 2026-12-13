@@ -8,6 +8,8 @@ interface CoupleSettingsModalProps {
   onClose: () => void;
   partners: PartnerProfile[];
   onSavePartners: (updated: PartnerProfile[]) => void;
+  aiEnabled: boolean;
+  onToggleAi: (enabled: boolean) => void;
 }
 
 export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
@@ -15,6 +17,8 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
   onClose,
   partners,
   onSavePartners,
+  aiEnabled,
+  onToggleAi,
 }) => {
   const p1 = partners.find(p => p.id === 'partner1') || partners[0];
   const p2 = partners.find(p => p.id === 'partner2') || partners[1];
@@ -143,6 +147,29 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
             <span className="font-semibold font-mono">
               <span className="text-violet-400">{name1}: {p1Percent} %</span> &nbsp;|&nbsp; <span className="text-amber-400">{name2}: {p2Percent} %</span>
             </span>
+          </div>
+
+          {/* AI funkcie – prepína sa okamžite, nezávisle od Uložiť */}
+          <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-start justify-between gap-3">
+            <div>
+              <div className="font-semibold text-zinc-100">AI funkcie (Google Gemini)</div>
+              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                Import PDF výpisu, odfotenie bločku a AI poradca posielajú dáta do Google Gemini.
+                {aiEnabled ? ' Teraz sú zapnuté.' : ' Teraz sú vypnuté – nič sa neodosiela.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={aiEnabled}
+              aria-label="AI funkcie"
+              onClick={() => onToggleAi(!aiEnabled)}
+              className={`relative flex-shrink-0 w-10 h-6 rounded-full transition ${aiEnabled ? 'bg-emerald-500' : 'bg-zinc-700'}`}
+            >
+              <span
+                className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${aiEnabled ? 'translate-x-4' : ''}`}
+              />
+            </button>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">

@@ -12,6 +12,7 @@ import {
 import { AccountType, BankAccount, OwnerId, PartnerProfile, Transaction } from '../types';
 import { formatCurrency } from '../utils/calculations';
 import { getOwnerConfig } from '../utils/themeColors';
+import { formatSyncTime } from '../utils/banking';
 
 interface AccountsTabProps {
   accounts: BankAccount[];
@@ -21,7 +22,7 @@ interface AccountsTabProps {
   onUpdateAccountOwner: (accountId: string, newOwnerId: OwnerId) => void;
   onDeleteAccount: (accountId: string) => void;
   onAddAccount: (newAccount: Omit<BankAccount, 'id'>) => void;
-  onOpenPdfModal: () => void;
+  onOpenPdfModal?: () => void;
   onOpenEnableBankingModal?: () => void;
 }
 
@@ -74,8 +75,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       balance: parseFloat(newBalance) || 0,
       color: newOwner === 'partner1' ? p1.avatarColor : newOwner === 'partner2' ? p2.avatarColor : '#0284c7',
       importedAt: new Date().toISOString().split('T')[0],
-      enableBankingConnected: true,
-      lastLiveSync: 'Live',
     });
 
     setNewName('');
@@ -86,34 +85,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Enable Banking Live Integration Banner */}
-      {onOpenEnableBankingModal && (
-        <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-white">Enable Banking Live API</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-mono">
-                  PSD2 Aktívne
-                </span>
-              </div>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Automatické živé čítanie zostatkov zo slovenských bánk: Tatra banka, VÚB, ČSOB, SLSP, Revolut
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onOpenEnableBankingModal}
-            className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition active:scale-95 self-start sm:self-auto"
-          >
-            <span>Synchronizovať banky</span>
-          </button>
-        </div>
-      )}
-
       {/* 3 Summary Cards with Owner Color Highlights */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
@@ -243,16 +214,18 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
               title="Živé pripojenie a synchronizácia slovenských bánk"
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>Enable Banking</span>
+              <span>Pripojiť banku</span>
             </button>
           )}
-          <button
-            onClick={onOpenPdfModal}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition border border-zinc-700"
-          >
-            <FileUp className="w-3.5 h-3.5" />
-            <span>Import výpisu</span>
-          </button>
+          {onOpenPdfModal && (
+            <button
+              onClick={onOpenPdfModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition border border-zinc-700"
+            >
+              <FileUp className="w-3.5 h-3.5" />
+              <span>Import výpisu</span>
+            </button>
+          )}
           <button
             onClick={() => setShowAddModal(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition"
@@ -349,13 +322,13 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   </div>
                 </div>
 
-                {acc.lastLiveSync && (
-                  <div className="mt-2 px-2.5 py-1 rounded bg-neutral-950 border border-neutral-900 flex items-center justify-between text-[10px] text-neutral-400 font-mono">
+                {acc.enableBankingUid && (
+                  <div className="mt-2 px-2.5 py-1 rounded bg-neutral-950 border border-neutral-900 flex items-center justify-between text-[10px] text-neutral-400">
                     <span className="flex items-center gap-1.5 text-emerald-400">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>Live sync</span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      <span>Prepojené s bankou</span>
                     </span>
-                    <span>{acc.lastLiveSync}</span>
+                    <span>sync {formatSyncTime(acc.lastSyncedAt)}</span>
                   </div>
                 )}
 

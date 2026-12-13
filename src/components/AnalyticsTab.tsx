@@ -337,24 +337,6 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           </div>
         </div>
       </div>
-      {onNavigateTab && (
-        <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-neutral-300">
-            <TrendingUp className="w-4 h-4 text-sky-400" />
-            <span>Chcete vidieť vývoj a plnenie cieľov za posledných 6 až 12 mesiacov?</span>
-          </div>
-          <button
-            onClick={() => onNavigateTab('trends')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 font-medium transition text-xs whitespace-nowrap self-start sm:self-auto"
-          >
-            <span>Otvoriť kartu Trendy</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-
-
       {/* Main Unified View: Donut on Left, Expandable Categories on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         

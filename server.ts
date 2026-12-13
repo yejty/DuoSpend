@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
+import { registerEnableBankingRoutes } from './server/enableBanking';
 
 dotenv.config();
 
@@ -11,6 +12,9 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
+// Predvolene len lokálne (127.0.0.1) – server nemá prihlasovanie a pracuje s bankovými dátami.
+// Pri nasadení do kontajnera/cloudu nastavte HOST=0.0.0.0 a doplňte autentifikáciu.
+const HOST = process.env.HOST || '127.0.0.1';
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
@@ -38,6 +42,9 @@ app.get('/api/health', (req, res) => {
     time: new Date().toISOString(),
   });
 });
+
+// Enable Banking (PSD2) – skutočné pripojenie bánk
+registerEnableBankingRoutes(app);
 
 // 2. Parse PDF / Document Bank Statement
 app.post('/api/statements/parse', async (req, res) => {
@@ -318,7 +325,11 @@ async function startServer() {
 
   if (!isProd) {
     const vite = await (await import('vite')).createServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        // HMR websocket tiež len lokálne (rešpektuje DISABLE_HMR z vite.config.ts)
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { host: HOST },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -330,8 +341,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DuoSpend Server beží na porte http://0.0.0.0:${PORT} (${process.env.NODE_ENV || 'vývoj'})`);
+  app.listen(PORT, HOST, () => {
+    console.log(`DuoSpend Server beží na http://${HOST}:${PORT} (${process.env.NODE_ENV || 'vývoj'})`);
   });
 }
 

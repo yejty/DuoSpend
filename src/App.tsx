@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { BankAccount, MonthlyIncomeRecord, OwnerId, PartnerProfile, SavingsItem, Transaction } from './types';
+import React, { useState, useEffect, useRef } from 'react';
+import { BankAccount, Category, MonthlyIncomeRecord, OwnerId, PartnerProfile, SavingsItem, Transaction } from './types';
 import { initialAccounts, initialMonthlyIncomes, initialPartners, initialSavings, initialTransactions } from './data/initialData';
-import { Header } from './components/Header';
+import { Header, TabId } from './components/Header';
 import { OverviewTab } from './components/OverviewTab';
 import { AccountsTab } from './components/AccountsTab';
 import { AnalyticsTab } from './components/AnalyticsTab';
@@ -21,15 +21,17 @@ import { AdvisorChatDrawer } from './components/AdvisorChatDrawer';
 import { CoupleSettingsModal } from './components/CoupleSettingsModal';
 import { EnableBankingModal } from './components/EnableBankingModal';
 import { WarrantyArchiveModal } from './components/WarrantyArchiveModal';
+import { bankingApi, BankImportResult, BankTx, maskIban } from './utils/banking';
 
 const STORAGE_KEY_ACCOUNTS = 'duospend_sk_accounts_v2';
 const STORAGE_KEY_TXS = 'duospend_sk_transactions_v2';
 const STORAGE_KEY_PARTNERS = 'duospend_sk_partners_v2';
 const STORAGE_KEY_INCOMES = 'duospend_sk_incomes_v2';
 const STORAGE_KEY_SAVINGS = 'duospend_sk_savings_v1';
+const STORAGE_KEY_AI_ENABLED = 'duospend_ai_enabled';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'overview' | 'accounts' | 'analytics' | 'trends' | 'savings' | 'transactions'>('overview');
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
 
   // Modals
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
@@ -40,6 +42,27 @@ export default function App() {
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isEnableBankingModalOpen, setIsEnableBankingModalOpen] = useState(false);
   const [isWarrantyModalOpen, setIsWarrantyModalOpen] = useState(false);
+  // AI funkcie (Gemini) – predvolene vypnuté, aby sa bez súhlasu nič neodosielalo
+  const [aiEnabled, setAiEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_AI_ENABLED) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_AI_ENABLED, String(aiEnabled));
+    } catch {
+      /* ignore */
+    }
+    if (!aiEnabled) {
+      setIsPdfModalOpen(false);
+      setIsReceiptModalOpen(false);
+      setIsChatDrawerOpen(false);
+    }
+  }, [aiEnabled]);
+  const [bankingNotice, setBankingNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   // Core Financial State with migration for Daniel & Janka
   const [partners, setPartners] = useState<PartnerProfile[]>(() => {
@@ -187,6 +210,8 @@ export default function App() {
 
   const handleDeleteAccount = (accountId: string) => {
     if (confirm('Naozaj chcete zmazať tento bankový účet a jeho položky?')) {
+      const uid = accounts.find((a) => a.id === accountId)?.enableBankingUid;
+      if (uid) bankingApi.disconnect(uid).catch(() => undefined);
       setAccounts((prev) => prev.filter((a) => a.id !== accountId));
       setTransactions((prev) => prev.filter((t) => t.accountId !== accountId));
     }
@@ -296,61 +321,128 @@ export default function App() {
     setMonthlyIncomes((prev) => prev.filter((r) => r.id !== id));
   };
 
-  // Enable Banking PSD2 Handlers
+  // Enable Banking – skutočné PSD2 pripojenie (iba čítanie)
+  const mergeBankTransactions = (accountId: string, ownerId: OwnerId, isSharedAccount: boolean, bankTxs: BankTx[]) => {
+    setTransactions((prev) => {
+      const known = new Set(prev.filter((t) => t.accountId === accountId && t.externalId).map((t) => t.externalId));
+      const stamp = Date.now();
+      const fresh: Transaction[] = bankTxs
+        .filter((t) => !known.has(t.externalId))
+        .map((t, idx) => ({
+          id: `tx-eb-${stamp}-${idx}`,
+          accountId,
+          date: t.date,
+          description: t.description,
+          amount: t.amount,
+          type: t.type,
+          category: t.category as Category,
+          isShared: t.type === 'expense' && isSharedAccount,
+          paidByOwnerId: ownerId,
+          paymentMethod: 'transfer' as const,
+          note: t.note,
+          externalId: t.externalId,
+        }));
+      return fresh.length ? [...fresh, ...prev] : prev;
+    });
+  };
+
   const handleSyncAccount = async (accountId: string) => {
-    await new Promise((r) => setTimeout(r, 600));
+    const acc = accounts.find((a) => a.id === accountId);
+    if (!acc?.enableBankingUid) throw new Error('Tento účet nie je prepojený s bankou.');
+    // Načítaj s malým prekryvom, duplicity odfiltruje externalId
+    const from = acc.lastSyncedAt
+      ? new Date(new Date(acc.lastSyncedAt).getTime() - 5 * 86400000).toISOString().slice(0, 10)
+      : undefined;
+    const result = await bankingApi.syncAccount(acc.enableBankingUid, from);
     setAccounts((prev) =>
-      prev.map((a) => {
-        if (a.id === accountId) {
-          return {
-            ...a,
-            enableBankingConnected: true,
-            lastLiveSync: 'Live • pred chvíľou',
-          };
-        }
-        return a;
-      })
+      prev.map((a) =>
+        a.id === accountId
+          ? { ...a, balance: result.balance ?? a.balance, lastSyncedAt: result.syncedAt, enableBankingConnected: true }
+          : a
+      )
     );
+    mergeBankTransactions(acc.id, acc.ownerId, acc.accountType === 'shared', result.transactions);
   };
 
   const handleSyncAllAccounts = async () => {
-    await new Promise((r) => setTimeout(r, 900));
-    setAccounts((prev) =>
-      prev.map((a) => ({
-        ...a,
-        enableBankingConnected: true,
-        lastLiveSync: 'Live • pred chvíľou',
-      }))
-    );
+    const connected = accounts.filter((a) => a.enableBankingUid);
+    const errors: string[] = [];
+    for (const acc of connected) {
+      try {
+        await handleSyncAccount(acc.id);
+      } catch (e: any) {
+        errors.push(`${acc.name}: ${e?.message || 'chyba'}`);
+      }
+    }
+    if (errors.length) throw new Error(errors.join(' • '));
   };
 
-  const handleConnectNewBank = (bankData: {
-    institution: string;
-    accountName: string;
-    ownerId: OwnerId;
-    accountType: 'shared' | 'private';
-    initialBalance: number;
-    iban: string;
-  }) => {
-    const id = 'acc-' + Date.now();
-    const ownerConf = partners.find((p) => p.id === bankData.ownerId);
-    const newAcc: BankAccount = {
-      id,
-      name: bankData.accountName,
-      institution: bankData.institution,
-      accountNumberMask: bankData.iban ? `SK•• •••• ${bankData.iban.slice(-4)}` : 'SK•• •••• 0000',
-      iban: bankData.iban,
-      ownerId: bankData.ownerId,
-      accountType: bankData.accountType,
-      currency: '€',
-      balance: bankData.initialBalance,
-      color: bankData.ownerId === 'joint' ? '#0284c7' : ownerConf?.avatarColor || '#8b5cf6',
-      importedAt: new Date().toISOString().split('T')[0],
-      enableBankingConnected: true,
-      lastLiveSync: 'Live • práve pripojené',
-    };
-    setAccounts((prev) => [newAcc, ...prev]);
+  const handleBankImport = (result: BankImportResult) => {
+    const owner = partners.find((p) => p.id === result.ownerId);
+    const ownerLabel = result.ownerId === 'joint' ? 'Spoločný' : owner?.name || '';
+    result.accounts.forEach((imp, idx) => {
+      const existing = accounts.find(
+        (a) => a.enableBankingUid === imp.uid || (imp.iban && a.iban?.replace(/\s/g, '') === imp.iban.replace(/\s/g, ''))
+      );
+      const accountId = existing?.id || `acc-eb-${Date.now()}-${idx}`;
+      const base: Partial<BankAccount> = {
+        enableBankingUid: imp.uid,
+        enableBankingConnected: true,
+        lastSyncedAt: new Date().toISOString(),
+        consentValidUntil: result.validUntil,
+      };
+      if (existing) {
+        setAccounts((prev) =>
+          prev.map((a) => (a.id === existing.id ? { ...a, ...base, balance: imp.balance ?? a.balance } : a))
+        );
+      } else {
+        const newAcc: BankAccount = {
+          id: accountId,
+          name: imp.name ? `${imp.name} • ${ownerLabel}` : `${result.aspspName} ${ownerLabel}`.trim(),
+          institution: result.aspspName,
+          accountNumberMask: maskIban(imp.iban),
+          iban: imp.iban,
+          ownerId: result.ownerId,
+          accountType: result.accountType,
+          currency: '€',
+          balance: imp.balance ?? 0,
+          color: result.ownerId === 'joint' ? '#0284c7' : owner?.avatarColor || '#8b5cf6',
+          importedAt: new Date().toISOString().split('T')[0],
+          ...base,
+        };
+        setAccounts((prev) => [newAcc, ...prev]);
+      }
+      mergeBankTransactions(accountId, existing?.ownerId || result.ownerId, (existing?.accountType || result.accountType) === 'shared', imp.transactions);
+    });
+    return result.accounts.length;
   };
+
+  // Návrat z banky: /?banking_import=... alebo /?banking_error=...
+  const bankReturnHandled = useRef(false);
+  useEffect(() => {
+    if (bankReturnHandled.current) return;
+    bankReturnHandled.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const importId = params.get('banking_import');
+    const error = params.get('banking_error');
+    if (!importId && !error) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    setIsEnableBankingModalOpen(true);
+    setActiveTab('accounts');
+    if (error) {
+      setBankingNotice({ type: 'error', text: `Pripojenie banky zlyhalo: ${error}` });
+      return;
+    }
+    setBankingNotice({ type: 'info', text: 'Načítavam účty a pohyby z banky…' });
+    bankingApi
+      .importSession(importId!)
+      .then((result) => {
+        const n = handleBankImport(result);
+        setBankingNotice({ type: 'success', text: `${result.aspspName}: pripojené ${n} ${n === 1 ? 'účet' : n < 5 ? 'účty' : 'účtov'}.` });
+      })
+      .catch((e) => setBankingNotice({ type: 'error', text: e.message }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const warrantiesCount = transactions.filter((t) => t.warranty?.isWarranty).length;
 
@@ -385,14 +477,31 @@ export default function App() {
         onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
         onOpenEnableBankingModal={() => setIsEnableBankingModalOpen(true)}
         onOpenWarrantyModal={() => setIsWarrantyModalOpen(true)}
-        accountsCount={accounts.length}
-        transactionsCount={transactions.length}
-        savingsCount={savings.length}
         warrantiesCount={warrantiesCount}
+        aiEnabled={aiEnabled}
       />
 
       {/* Main View */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+        {(activeTab === 'analytics' || activeTab === 'trends') && (
+          <div className="inline-flex p-1 mb-5 rounded-lg bg-neutral-900 border border-neutral-800 text-sm">
+            {([
+              ['analytics', 'Kategórie'],
+              ['trends', 'Vývoj v čase'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setActiveTab(id)}
+                className={`px-3.5 py-1.5 rounded-md transition ${
+                  activeTab === id ? 'bg-neutral-800 text-white font-medium' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {activeTab === 'overview' && (
           <OverviewTab
             transactions={transactions}
@@ -417,7 +526,7 @@ export default function App() {
             onUpdateAccountOwner={handleUpdateAccountOwner}
             onDeleteAccount={handleDeleteAccount}
             onAddAccount={handleAddAccount}
-            onOpenPdfModal={() => setIsPdfModalOpen(true)}
+            onOpenPdfModal={aiEnabled ? () => setIsPdfModalOpen(true) : undefined}
             onOpenEnableBankingModal={() => setIsEnableBankingModalOpen(true)}
           />
         )}
@@ -467,26 +576,18 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-neutral-900 bg-neutral-950 py-4 text-center text-xs text-neutral-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>
-            DuoSpend • Správa bankových výpisov a párových výdavkov v mene EUR pre Daniela & Janku
-          </span>
-          <div className="flex items-center gap-4">
-            <button
-              onClick={handleResetSampleData}
-              className="hover:text-neutral-300 transition underline underline-offset-2"
-            >
-              Obnoviť ukážkové dáta
-            </button>
-            <span>AI: Gemini 4 Argon & Gemini 3.8 Flash</span>
-          </div>
+      <footer className="border-t border-neutral-900 py-4 text-xs text-neutral-600">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-2">
+          <span>DuoSpend</span>
+          <button onClick={handleResetSampleData} className="hover:text-neutral-300 transition">
+            Obnoviť ukážkové dáta
+          </button>
         </div>
       </footer>
 
       {/* Modals & Drawers */}
       <PdfImportModal
-        isOpen={isPdfModalOpen}
+        isOpen={aiEnabled && isPdfModalOpen}
         onClose={() => setIsPdfModalOpen(false)}
         partners={partners}
         accounts={accounts}
@@ -494,7 +595,7 @@ export default function App() {
       />
 
       <ReceiptScanModal
-        isOpen={isReceiptModalOpen}
+        isOpen={aiEnabled && isReceiptModalOpen}
         onClose={() => setIsReceiptModalOpen(false)}
         partners={partners}
         accounts={accounts}
@@ -525,18 +626,19 @@ export default function App() {
         partners={partners}
         onSyncAccount={handleSyncAccount}
         onSyncAllAccounts={handleSyncAllAccounts}
-        onConnectNewBank={handleConnectNewBank}
+        notice={bankingNotice}
+        onClearNotice={() => setBankingNotice(null)}
       />
 
       <WarrantyArchiveModal
         isOpen={isWarrantyModalOpen}
         onClose={() => setIsWarrantyModalOpen(false)}
         transactions={transactions}
-        onOpenReceiptScanModal={() => setIsReceiptModalOpen(true)}
+        onOpenReceiptScanModal={aiEnabled ? () => setIsReceiptModalOpen(true) : undefined}
       />
 
       <AdvisorChatDrawer
-        isOpen={isChatDrawerOpen}
+        isOpen={aiEnabled && isChatDrawerOpen}
         onClose={() => setIsChatDrawerOpen(false)}
         transactions={transactions}
         accounts={accounts}
@@ -549,6 +651,8 @@ export default function App() {
         onClose={() => setIsSettingsModalOpen(false)}
         partners={partners}
         onSavePartners={setPartners}
+        aiEnabled={aiEnabled}
+        onToggleAi={setAiEnabled}
       />
     </div>
   );

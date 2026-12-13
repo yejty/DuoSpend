@@ -23,7 +23,7 @@ interface WarrantyArchiveModalProps {
   isOpen: boolean;
   onClose: () => void;
   transactions: Transaction[];
-  onOpenReceiptScanModal: () => void;
+  onOpenReceiptScanModal?: () => void;
 }
 
 export const WarrantyArchiveModal: React.FC<WarrantyArchiveModalProps> = ({
@@ -99,6 +99,7 @@ export const WarrantyArchiveModal: React.FC<WarrantyArchiveModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenReceiptScanModal && (
             <button
               onClick={() => {
                 onClose();
@@ -109,6 +110,7 @@ export const WarrantyArchiveModal: React.FC<WarrantyArchiveModalProps> = ({
               <Camera className="w-3.5 h-3.5" />
               <span>Odfotiť nový doklad</span>
             </button>
+            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition"
@@ -175,6 +177,7 @@ export const WarrantyArchiveModal: React.FC<WarrantyArchiveModalProps> = ({
               <p className="text-xs text-neutral-400 max-w-sm mx-auto mt-1 mb-4">
                 Keď odfotíte bloček za elektroniku, obuv či spotrebič, označte ho ako tovar v záruke. Bloček sa vám sem uloží pre prípadnú reklamáciu.
               </p>
+              {onOpenReceiptScanModal && (
               <button
                 onClick={() => {
                   onClose();
@@ -185,6 +188,7 @@ export const WarrantyArchiveModal: React.FC<WarrantyArchiveModalProps> = ({
                 <Camera className="w-3.5 h-3.5" />
                 <span>Odfotiť prvú účtenku pre záruku</span>
               </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

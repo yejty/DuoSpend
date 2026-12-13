@@ -1,0 +1,83 @@
+import { AccountType, OwnerId } from '../types';
+
+export interface BankTx {
+  externalId: string;
+  date: string;
+  description: string;
+  amount: number;
+  type: 'expense' | 'income';
+  category: string;
+  note?: string;
+}
+
+export interface Aspsp {
+  name: string;
+  country: string;
+  logo?: string;
+  maxConsentDays?: number;
+}
+
+export interface ImportedBankAccount {
+  uid: string;
+  iban?: string;
+  name?: string;
+  currency?: string;
+  balance: number | null;
+  transactions: BankTx[];
+}
+
+export interface BankImportResult {
+  aspspName: string;
+  ownerId: OwnerId;
+  accountType: AccountType;
+  validUntil?: string;
+  accounts: ImportedBankAccount[];
+}
+
+export class BankingApiError extends Error {
+  constructor(message: string, public expired = false) {
+    super(message);
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new BankingApiError(data.error || `Chyba ${res.status}`, Boolean(data.expired));
+  return data as T;
+}
+
+export const bankingApi = {
+  status: () => request<{ configured: boolean; redirectUrl: string }>('/api/banking/status'),
+  aspsps: (country: string) =>
+    request<{ aspsps: Aspsp[] }>(`/api/banking/aspsps?country=${encodeURIComponent(country)}`).then((r) => r.aspsps),
+  startAuth: (body: { aspspName: string; country: string; ownerId: OwnerId; accountType: AccountType; maxConsentDays?: number }) =>
+    request<{ url: string }>('/api/banking/auth', { method: 'POST', body: JSON.stringify(body) }),
+  importSession: (importId: string) =>
+    request<BankImportResult>('/api/banking/import', { method: 'POST', body: JSON.stringify({ importId }) }),
+  syncAccount: (uid: string, dateFrom?: string) =>
+    request<{ balance: number | null; transactions: BankTx[]; syncedAt: string }>(
+      `/api/banking/accounts/${encodeURIComponent(uid)}/sync`,
+      { method: 'POST', body: JSON.stringify({ dateFrom }) }
+    ),
+  disconnect: (uid: string) => request<{ ok: boolean }>(`/api/banking/accounts/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
+};
+
+export function formatSyncTime(iso?: string): string {
+  if (!iso) return 'nikdy';
+  const diffMin = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (diffMin < 1) return 'práve teraz';
+  if (diffMin < 60) return `pred ${diffMin} min`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `pred ${diffH} h`;
+  return new Date(iso).toLocaleDateString('sk-SK');
+}
+
+export function maskIban(iban?: string): string {
+  if (!iban) return '•••• ----';
+  const clean = iban.replace(/\s/g, '');
+  return `${clean.slice(0, 2)}•• •••• ${clean.slice(-4)}`;
+}

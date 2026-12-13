@@ -24,6 +24,12 @@ export interface BankAccount {
   statementFileName?: string;
   enableBankingConnected?: boolean;
   lastLiveSync?: string;
+  /** UID účtu v Enable Banking – ak je nastavené, účet je skutočne pripojený cez PSD2 */
+  enableBankingUid?: string;
+  /** ISO čas poslednej úspešnej synchronizácie */
+  lastSyncedAt?: string;
+  /** Dokedy platí súhlas s bankou (ISO) */
+  consentValidUntil?: string;
 }
 
 export type Category =
@@ -66,6 +72,8 @@ export interface Transaction {
   paymentMethod?: 'card' | 'transfer' | 'cash';
   note?: string;
   warranty?: WarrantyInfo;
+  /** ID pohybu z banky (Enable Banking) – na odstránenie duplicít pri synchronizácii */
+  externalId?: string;
 }
 
 export interface MonthlyIncomeRecord {

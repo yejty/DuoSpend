@@ -1,20 +1,9 @@
-import React, { useState } from 'react';
-import { 
-  Building2, 
-  X, 
-  CheckCircle2, 
-  RefreshCw, 
-  ShieldCheck, 
-  ArrowRight, 
-  Plus, 
-  Check, 
-  ExternalLink,
-  Sparkles,
-  Lock
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Building2, X, RefreshCw, ArrowRight, Search, AlertCircle, CheckCircle2, Info, Lock } from 'lucide-react';
 import { BankAccount, OwnerId, PartnerProfile } from '../types';
 import { formatCurrency } from '../utils/calculations';
 import { getOwnerConfig } from '../utils/themeColors';
+import { Aspsp, bankingApi, formatSyncTime } from '../utils/banking';
 
 interface EnableBankingModalProps {
   isOpen: boolean;
@@ -23,26 +12,16 @@ interface EnableBankingModalProps {
   partners: PartnerProfile[];
   onSyncAccount: (accountId: string) => Promise<void>;
   onSyncAllAccounts: () => Promise<void>;
-  onConnectNewBank: (bankData: {
-    institution: string;
-    accountName: string;
-    ownerId: OwnerId;
-    accountType: 'shared' | 'private';
-    initialBalance: number;
-    iban: string;
-  }) => void;
+  notice: { type: 'success' | 'error' | 'info'; text: string } | null;
+  onClearNotice: () => void;
 }
 
-const SUPPORTED_BANKS = [
-  { id: 'mock', name: 'Mock ASPSP', code: '0000', color: '#6366f1', badge: 'Enable Banking Sandbox' },
-  { id: 'tatra', name: 'Tatra banka', code: '1100', color: '#000000', badge: 'Raiffeisen Group' },
-  { id: 'vub', name: 'VÚB banka', code: '0200', color: '#003882', badge: 'Intesa Sanpaolo' },
-  { id: 'csob', name: 'ČSOB', code: '7500', color: '#0066b3', badge: 'KBC Group' },
-  { id: 'slsp', name: 'Slovenská sporiteľňa', code: '0900', color: '#004f9e', badge: 'Erste Group' },
-  { id: 'revolut', name: 'Revolut Bank', code: '3040', color: '#0075eb', badge: 'EEA PSD2' },
-  { id: 'postova', name: '365.bank', code: '3650', color: '#00c389', badge: '365 Digital' },
-  { id: 'mbank', name: 'mBank', code: '8360', color: '#ea0029', badge: 'mBank S.A.' },
-  { id: 'fio', name: 'Fio banka', code: '8330', color: '#183884', badge: 'Fio Group' },
+const COUNTRIES = [
+  { code: 'SK', label: 'Slovensko' },
+  { code: 'CZ', label: 'Česko' },
+  { code: 'AT', label: 'Rakúsko' },
+  { code: 'LT', label: 'Litva (Revolut)' },
+  { code: 'FI', label: 'Fínsko – sandbox Mock ASPSP' },
 ];
 
 export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
@@ -52,401 +31,288 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
   partners,
   onSyncAccount,
   onSyncAllAccounts,
-  onConnectNewBank,
+  notice,
+  onClearNotice,
 }) => {
-  const [activeStep, setActiveStep] = useState<'status' | 'connect' | 'guide'>('status');
-  const [syncingId, setSyncingId] = useState<string | null>(null);
-  const [isSyncingAll, setIsSyncingAll] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [redirectUrl, setRedirectUrl] = useState('');
+  const [country, setCountry] = useState('SK');
+  const [aspsps, setAspsps] = useState<Aspsp[]>([]);
+  const [loadingBanks, setLoadingBanks] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selectedBank, setSelectedBank] = useState<Aspsp | null>(null);
+  const [owner, setOwner] = useState<OwnerId>('joint');
+  const [busy, setBusy] = useState<string | null>(null); // 'all' | accountId | 'auth'
+  const [error, setError] = useState<string | null>(null);
 
-  // New connection form
-  const [selectedBankId, setSelectedBankId] = useState('tatra');
-  const [selectedOwner, setSelectedOwner] = useState<OwnerId>('joint');
-  const [accountName, setAccountName] = useState('Nový spoločný účet');
-  const [accountType, setAccountType] = useState<'shared' | 'private'>('shared');
-  const [isAuthorizing, setIsAuthorizing] = useState(false);
+  const p1 = partners.find((p) => p.id === 'partner1');
+  const p2 = partners.find((p) => p.id === 'partner2');
+  const connected = accounts.filter((a) => a.enableBankingUid);
 
-  const p1 = partners.find(p => p.id === 'partner1') || { name: 'Daniel' };
-  const p2 = partners.find(p => p.id === 'partner2') || { name: 'Janka' };
+  useEffect(() => {
+    if (!isOpen) return;
+    bankingApi
+      .status()
+      .then((s) => {
+        setConfigured(s.configured);
+        setRedirectUrl(s.redirectUrl);
+      })
+      .catch(() => setConfigured(false));
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !configured) return;
+    setLoadingBanks(true);
+    setSelectedBank(null);
+    setError(null);
+    bankingApi
+      .aspsps(country)
+      .then(setAspsps)
+      .catch((e) => {
+        setAspsps([]);
+        setError(e.message);
+      })
+      .finally(() => setLoadingBanks(false));
+  }, [isOpen, configured, country]);
+
+  const filteredBanks = useMemo(
+    () => aspsps.filter((b) => b.name.toLowerCase().includes(query.trim().toLowerCase())),
+    [aspsps, query]
+  );
 
   if (!isOpen) return null;
 
-  const handleSyncAll = async () => {
-    setIsSyncingAll(true);
-    setSuccessMessage(null);
+  const run = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    setError(null);
+    onClearNotice();
     try {
-      await onSyncAllAccounts();
-      setSuccessMessage('Všetky bankové účty boli úspešne naživo synchronizované cez Enable Banking');
-      setTimeout(() => setSuccessMessage(null), 4000);
+      await fn();
+    } catch (e: any) {
+      setError(e?.message || 'Niečo sa pokazilo.');
     } finally {
-      setIsSyncingAll(false);
+      setBusy(null);
     }
   };
 
-  const handleSyncSingle = async (accountId: string) => {
-    setSyncingId(accountId);
-    try {
-      await onSyncAccount(accountId);
-      setSuccessMessage('Účet bol aktualizovaný cez živé čítanie');
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } finally {
-      setSyncingId(null);
-    }
-  };
-
-  const handleAuthorizeAndConnect = () => {
-    setIsAuthorizing(true);
-    const bank = SUPPORTED_BANKS.find(b => b.id === selectedBankId) || SUPPORTED_BANKS[0];
-
-    // Simulate PSD2 AISP authorization redirect & token fetch
-    setTimeout(() => {
-      const isMock = bank.id === 'mock';
-      const generatedIban = isMock
-        ? 'FI89 0000 0012 3456 78'
-        : `SK${Math.floor(10 + Math.random() * 89)} ${bank.code} 0000 00${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)}`;
-
-      onConnectNewBank({
-        institution: bank.name,
-        accountName: accountName.trim() || `${bank.name} ${selectedOwner === 'joint' ? 'Spoločný' : selectedOwner === 'partner1' ? p1.name : p2.name}`,
-        ownerId: selectedOwner,
-        accountType: accountType,
-        initialBalance: isMock ? 2450.00 : Math.round((800 + Math.random() * 2200) * 100) / 100,
-        iban: generatedIban,
+  const handleConnect = () =>
+    run('auth', async () => {
+      if (!selectedBank) return;
+      const { url } = await bankingApi.startAuth({
+        aspspName: selectedBank.name,
+        country: selectedBank.country,
+        ownerId: owner,
+        accountType: owner === 'joint' ? 'shared' : 'private',
+        maxConsentDays: selectedBank.maxConsentDays,
       });
+      window.location.href = url; // presmerovanie do banky na prihlásenie a súhlas
+    });
 
-      setIsAuthorizing(false);
-      setActiveStep('status');
-      setSuccessMessage(`Úspešne pripojené k ${bank.name} cez Enable Banking Open Banking API`);
-      setTimeout(() => setSuccessMessage(null), 4000);
-    }, 1200);
-  };
+  const ownerOptions: { id: OwnerId; label: string }[] = [
+    { id: 'joint', label: 'Spoločný' },
+    { id: 'partner1', label: p1?.name || 'Partner 1' },
+    { id: 'partner2', label: p2?.name || 'Partner 2' },
+  ];
+
+  const banner = error ? { type: 'error' as const, text: error } : notice;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 font-bold">
-              <Building2 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">Enable Banking</h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">
-                  PSD2 Live Sync
-                </span>
-              </div>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Bezpečné živé čítanie zostatkov a transakcií zo slovenských bánk
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-neutral-900 border border-neutral-800 rounded-2xl max-w-xl w-full shadow-2xl flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-800">
+          <div>
+            <h3 className="text-base font-semibold text-white">Prepojenie s bankou</h3>
+            <p className="text-xs text-neutral-500 mt-0.5">Cez Enable Banking • iba čítanie zostatkov a pohybov</p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition"
-          >
+          <button onClick={onClose} className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Success toast */}
-        {successMessage && (
-          <div className="mt-3 p-3 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2 animate-fadeIn">
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-            <span>{successMessage}</span>
-          </div>
-        )}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+          {banner && (
+            <div
+              className={`p-3 rounded-lg text-xs flex items-start gap-2 border ${
+                banner.type === 'error'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  : banner.type === 'success'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+              }`}
+            >
+              {banner.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              ) : banner.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              ) : (
+                <RefreshCw className="w-4 h-4 flex-shrink-0 animate-spin" />
+              )}
+              <span>{banner.text}</span>
+            </div>
+          )}
 
-        {/* Tab switch inside modal */}
-        <div className="flex border-b border-neutral-800 mt-4 text-xs font-medium">
-          <button
-            onClick={() => setActiveStep('status')}
-            className={`pb-2.5 px-3 border-b-2 transition ${
-              activeStep === 'status'
-                ? 'border-sky-400 text-white font-semibold'
-                : 'border-transparent text-neutral-400 hover:text-neutral-200'
-            }`}
-          >
-            Pripojené účty
-          </button>
-          <button
-            onClick={() => setActiveStep('connect')}
-            className={`pb-2.5 px-3 border-b-2 transition flex items-center gap-1.5 ${
-              activeStep === 'connect'
-                ? 'border-sky-400 text-white font-semibold'
-                : 'border-transparent text-neutral-400 hover:text-neutral-200'
-            }`}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Pripojiť novú banku</span>
-          </button>
-          <button
-            onClick={() => setActiveStep('guide')}
-            className={`pb-2.5 px-3 border-b-2 transition flex items-center gap-1.5 ${
-              activeStep === 'guide'
-                ? 'border-sky-400 text-white font-semibold'
-                : 'border-transparent text-neutral-400 hover:text-neutral-200'
-            }`}
-          >
-            <span>Ako prejsť na Live Banking</span>
-          </button>
-        </div>
-
-        {/* Content body */}
-        <div className="flex-1 overflow-y-auto py-4 space-y-4">
-          {activeStep === 'status' ? (
-            <>
-              {/* Global sync action bar */}
-              <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-xs">
-                  <div className="font-semibold text-white flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span>Aktívne PSD2 spojenie cez Enable Banking</span>
-                  </div>
-                  <div className="text-neutral-400 text-[11px] mt-0.5">
-                    Čítanie je bezpečné, iba pre zobrazenie zostatkov a pohybov
-                  </div>
-                </div>
+          {/* Pripojené účty */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-medium text-neutral-400 uppercase tracking-wider">Pripojené účty</h4>
+              {connected.length > 0 && (
                 <button
-                  onClick={handleSyncAll}
-                  disabled={isSyncingAll}
-                  className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold text-xs flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-50"
+                  onClick={() => run('all', onSyncAllAccounts)}
+                  disabled={busy !== null}
+                  className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin' : ''}`} />
-                  <span>{isSyncingAll ? 'Synchronizujem...' : 'Synchronizovať všetky účty'}</span>
+                  <RefreshCw className={`w-3.5 h-3.5 ${busy === 'all' ? 'animate-spin' : ''}`} />
+                  Synchronizovať všetko
                 </button>
-              </div>
+              )}
+            </div>
 
-              {/* List of Connected Accounts */}
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-medium text-neutral-400 uppercase tracking-wider px-1">
-                  Stav pripojených účtov
-                </div>
-
-                {accounts.map(acc => {
+            {connected.length === 0 ? (
+              <p className="text-sm text-neutral-500 py-3">Zatiaľ žiadny účet nie je prepojený s bankou.</p>
+            ) : (
+              <div className="divide-y divide-neutral-800 rounded-xl border border-neutral-800 overflow-hidden">
+                {connected.map((acc) => {
                   const ownerConf = getOwnerConfig(acc.ownerId);
-                  const isSyncing = syncingId === acc.id;
-
+                  const expired = acc.consentValidUntil && new Date(acc.consentValidUntil) < new Date();
                   return (
-                    <div
-                      key={acc.id}
-                      className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800/80 flex items-center justify-between gap-3 hover:border-neutral-700 transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-white truncate">
-                            {acc.name}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] border ${ownerConf.badgeClass}`}>
-                            {ownerConf.shortLabel}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-neutral-400 font-mono mt-1 flex flex-wrap items-center gap-2">
-                          <span>{acc.institution}</span>
-                          <span>•</span>
-                          <span>{acc.accountNumberMask}</span>
-                          <span>•</span>
-                          <span className="text-emerald-400 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            <span>Live čítanie aktívne</span>
-                          </span>
+                    <div key={acc.id} className="flex items-center gap-3 px-3.5 py-3 bg-neutral-950">
+                      <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: ownerConf.hex }} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm text-white truncate">{acc.name}</div>
+                        <div className="text-[11px] text-neutral-500">
+                          {acc.institution} • {expired ? <span className="text-rose-400">súhlas vypršal</span> : `sync ${formatSyncTime(acc.lastSyncedAt)}`}
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-3 flex-shrink-0">
-                        <div className="text-right">
-                          <div className="text-sm font-bold text-white font-mono">
-                            {formatCurrency(acc.balance)}
-                          </div>
-                          <div className="text-[10px] text-neutral-500">
-                            {acc.lastLiveSync || 'Aktuálny'}
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => handleSyncSingle(acc.id)}
-                          disabled={isSyncing}
-                          className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white transition"
-                          title="Načítať aktuálny zostatok"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
-                        </button>
-                      </div>
+                      <div className="text-sm font-mono text-white">{formatCurrency(acc.balance)}</div>
+                      <button
+                        onClick={() => run(acc.id, () => onSyncAccount(acc.id))}
+                        disabled={busy !== null}
+                        className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 disabled:opacity-50"
+                        title="Synchronizovať"
+                      >
+                        <RefreshCw className={`w-4 h-4 ${busy === acc.id || busy === 'all' ? 'animate-spin' : ''}`} />
+                      </button>
                     </div>
                   );
                 })}
               </div>
-            </>
-          ) : activeStep === 'connect' ? (
-            /* Connect New Bank Form */
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-2">
-                  1. Vyberte slovenskú banku
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {SUPPORTED_BANKS.map(bank => {
-                    const isSelected = selectedBankId === bank.id;
-                    return (
-                      <button
-                        key={bank.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedBankId(bank.id);
-                          setAccountName(`${bank.name} ${selectedOwner === 'joint' ? 'Spoločný' : selectedOwner === 'partner1' ? p1.name : p2.name}`);
-                        }}
-                        className={`p-3 rounded-xl border text-left flex flex-col justify-between transition ${
-                          isSelected
-                            ? 'bg-sky-500/10 border-sky-500/50 shadow-sm'
-                            : 'bg-neutral-950 border-neutral-800 hover:border-neutral-700'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <Building2 className={`w-4 h-4 ${isSelected ? 'text-sky-400' : 'text-neutral-500'}`} />
-                          {isSelected && <Check className="w-3.5 h-3.5 text-sky-400" />}
-                        </div>
-                        <div className="text-xs font-semibold text-white leading-tight">
-                          {bank.name}
-                        </div>
-                        <div className="text-[10px] text-neutral-500 mt-0.5">
-                          {bank.badge}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+            )}
+          </section>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    2. Vlastník účtu
-                  </label>
-                  <select
-                    value={selectedOwner}
-                    onChange={(e) => {
-                      const newOwner = e.target.value as OwnerId;
-                      setSelectedOwner(newOwner);
-                      const bank = SUPPORTED_BANKS.find(b => b.id === selectedBankId);
-                      const bName = bank?.name || 'Účet';
-                      setAccountName(`${bName} ${newOwner === 'joint' ? 'Spoločný' : newOwner === 'partner1' ? p1.name : p2.name}`);
-                      setAccountType(newOwner === 'joint' ? 'shared' : 'private');
-                    }}
-                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-neutral-600"
-                  >
-                    <option value="joint">Spoločný účet páru</option>
-                    <option value="partner1">{p1.name}</option>
-                    <option value="partner2">{p2.name}</option>
-                  </select>
-                </div>
+          {/* Pripojiť novú banku */}
+          <section className="space-y-3">
+            <h4 className="text-xs font-medium text-neutral-400 uppercase tracking-wider">Pripojiť banku</h4>
 
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    3. Názov v aplikácii
-                  </label>
-                  <input
-                    type="text"
-                    value={accountName}
-                    onChange={(e) => setAccountName(e.target.value)}
-                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-neutral-600"
-                    placeholder="napr. Tatra banka Spoločný"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800/80 text-xs text-neutral-400 space-y-1.5">
+            {configured === null ? (
+              <p className="text-sm text-neutral-500">Overujem nastavenie…</p>
+            ) : !configured ? (
+              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-400 space-y-2">
                 <div className="flex items-center gap-2 text-neutral-200 font-medium">
-                  <Lock className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Štandard PSD2 AISP</span>
+                  <Info className="w-4 h-4 text-sky-400" />
+                  Enable Banking ešte nie je nastavený na serveri
                 </div>
-                <p className="text-[11px] leading-relaxed">
-                  Enable Banking vytvorí šifrovaný token s bankou. Aplikácia získava iba práva na čítanie pohybov a zostatku, žiadne platobné príkazy nemožno vykonať.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveStep('status')}
-                  className="px-4 py-2 rounded-lg text-xs text-neutral-400 hover:text-white hover:bg-neutral-800 transition"
-                >
-                  Späť na zoznam
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAuthorizeAndConnect}
-                  disabled={isAuthorizing}
-                  className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold text-xs flex items-center gap-2 transition active:scale-95 disabled:opacity-50"
-                >
-                  {isAuthorizing ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Pripájam k banke...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Autorizovať & pripojiť účet</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* Guide View */
-            <div className="space-y-4 text-xs">
-              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-indigo-400" />
-                  <h4 className="text-sm font-bold text-white">1. Krok: Otestovanie v Sandboxe (Mock ASPSP)</h4>
-                </div>
-                <p className="text-neutral-300 leading-relaxed">
-                  Sandbox slúži na bezpečné otestovanie pripojenia s fiktívnymi údajmi bez potreby prihlasovania sa do skutočnej banky. V Enable Banking máte vytvorenú Sandbox aplikáciu a privátny kľúč.
-                </p>
-                <div className="bg-neutral-900 p-3 rounded-lg border border-neutral-800 font-mono text-[11px] text-neutral-400">
-                  <div>Prostredie: <span className="text-indigo-400">Sandbox</span></div>
-                  <div>Testovacia banka: <span className="text-white">Mock ASPSP</span></div>
-                  <div>Prihlasovacie údaje: <span className="text-emerald-400">Nevyžadujú sa (automatické schválenie)</span></div>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <h4 className="text-sm font-bold text-white">2. Krok: Ako prejsť na Live Banking (skutočné banky)</h4>
-                </div>
-                <p className="text-neutral-300 leading-relaxed">
-                  Pre pripojenie skutočných účtov (Tatra banka, VÚB, SLSP, ČSOB) je potrebné v Enable Banking prejsť zo Sandboxu do Live:
-                </p>
-                <ol className="list-decimal list-inside space-y-1.5 text-neutral-400 text-[11px] leading-relaxed">
-                  <li>Prihláste sa do <strong className="text-neutral-200">Enable Banking Control Panel</strong>.</li>
-                  <li>Prepnite prostredie v hornej lište zo <strong className="text-indigo-300">Sandbox</strong> na <strong className="text-emerald-300">Production / Live</strong>.</li>
-                  <li>Zaregistrujte novú aplikáciu pre Production a stiahnite si nový privátny kľúč (napr. <strong className="text-neutral-200">live-key.pem</strong>).</li>
-                  <li>Enable Banking overí vašu registráciu a sprístupní licenčné AISP napojenie na slovenské banky.</li>
+                <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                  <li>V Enable Banking Control Paneli otvorte svoju aplikáciu (sandbox alebo production).</li>
+                  <li>
+                    Do povolených redirect URL pridajte <code className="text-neutral-200">{redirectUrl || 'http://localhost:3000/api/banking/callback'}</code>
+                  </li>
+                  <li>
+                    Do súboru <code className="text-neutral-200">.env</code> nastavte <code className="text-neutral-200">ENABLE_BANKING_APP_ID</code> a{' '}
+                    <code className="text-neutral-200">ENABLE_BANKING_PRIVATE_KEY_PATH</code> (cesta k .pem kľúču).
+                  </li>
+                  <li>Reštartujte server.</li>
                 </ol>
               </div>
-
-              <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-semibold text-sky-300">Vyskúšať Mock ASPSP priamo v aplikácii</div>
-                  <div className="text-[11px] text-neutral-400 mt-0.5">
-                    Môžete kliknúť na Pripojiť novú banku a vybrať Mock ASPSP
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <select
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    className="bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none focus:border-neutral-600"
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Hľadať banku"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-lg pl-8 pr-3 py-2 text-sm text-white focus:outline-none focus:border-neutral-600"
+                    />
                   </div>
                 </div>
-                <button
-                  onClick={() => {
-                    setSelectedBankId('mock');
-                    setAccountName('Mock ASPSP Sandbox Test');
-                    setActiveStep('connect');
-                  }}
-                  className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold text-xs transition"
-                >
-                  Vybrať Mock ASPSP
-                </button>
-              </div>
-            </div>
-          )}
+
+                <div className="max-h-56 overflow-y-auto rounded-xl border border-neutral-800 divide-y divide-neutral-800">
+                  {loadingBanks ? (
+                    <div className="p-4 text-sm text-neutral-500">Načítavam banky…</div>
+                  ) : filteredBanks.length === 0 ? (
+                    <div className="p-4 text-sm text-neutral-500">Žiadna banka nenájdená.</div>
+                  ) : (
+                    filteredBanks.map((b) => {
+                      const active = selectedBank?.name === b.name && selectedBank.country === b.country;
+                      return (
+                        <button
+                          key={`${b.country}-${b.name}`}
+                          onClick={() => setSelectedBank(b)}
+                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-left transition ${
+                            active ? 'bg-sky-500/10' : 'bg-neutral-950 hover:bg-neutral-900'
+                          }`}
+                        >
+                          {b.logo ? (
+                            <img src={b.logo} alt="" className="w-6 h-6 rounded bg-white object-contain p-0.5" />
+                          ) : (
+                            <Building2 className="w-5 h-5 text-neutral-500" />
+                          )}
+                          <span className={`text-sm ${active ? 'text-white font-medium' : 'text-neutral-300'}`}>{b.name}</span>
+                          {active && <CheckCircle2 className="w-4 h-4 text-sky-400 ml-auto" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div>
+                  <div className="text-xs text-neutral-400 mb-1.5">Komu účet patrí</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-neutral-950 border border-neutral-800">
+                    {ownerOptions.map((o) => (
+                      <button
+                        key={o.id}
+                        onClick={() => setOwner(o.id)}
+                        className={`py-1.5 rounded-md text-xs font-medium transition ${
+                          owner === o.id ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-neutral-200'
+                        }`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <span className="text-[11px] text-neutral-500 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5" /> Prihlásite sa priamo v banke
+                  </span>
+                  <button
+                    onClick={handleConnect}
+                    disabled={!selectedBank || busy !== null}
+                    className="px-4 py-2 rounded-lg bg-white hover:bg-neutral-200 text-neutral-950 font-semibold text-sm flex items-center gap-2 transition disabled:opacity-40"
+                  >
+                    {busy === 'auth' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                    Pokračovať do banky
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
         </div>
       </div>
     </div>
