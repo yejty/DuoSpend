@@ -1,13 +1,18 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import { registerEnableBankingRoutes } from './server/enableBanking';
 import { registerDataRoutes } from './server/dataStore';
+import { registerTrading212Routes } from './server/trading212';
 import { hostGuard } from './server/hostGuard';
 
 dotenv.config();
+
+// `npm start` (tsx server.ts --prod) beží vždy produkčne: servíruje zostavené dist/ namiesto Vite dev servera
+if (process.argv.includes('--prod')) process.env.NODE_ENV = 'production';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,6 +54,9 @@ app.get('/api/health', (req, res) => {
 
 // Enable Banking (PSD2) – skutočné pripojenie bánk
 registerEnableBankingRoutes(app);
+
+// Trading 212 (investičný účet) – iba čítanie cez oficiálne Public API
+registerTrading212Routes(app);
 
 // Spoločné dáta páru uložené na serveri
 registerDataRoutes(app);
@@ -342,6 +350,10 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    if (!fs.existsSync(path.join(distPath, 'index.html'))) {
+      console.error('Chýba zostavená apka (dist/index.html). Najprv spusťte: npm run build');
+      process.exit(1);
+    }
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.resolve(distPath, 'index.html'));

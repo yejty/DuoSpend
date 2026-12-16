@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, X, RefreshCw, ArrowRight, Search, AlertCircle, CheckCircle2, Info, Lock } from 'lucide-react';
+import { Building2, X, RefreshCw, ArrowRight, Search, AlertCircle, CheckCircle2, Info, Lock, TrendingUp } from 'lucide-react';
 import { BankAccount, OwnerId, PartnerProfile } from '../types';
 import { formatCurrency } from '../utils/calculations';
 import { getOwnerConfig } from '../utils/themeColors';
-import { Aspsp, bankingApi, formatSyncTime } from '../utils/banking';
+import { Aspsp, bankingApi, formatSyncTime, Trading212Connection, Trading212SyncResult, trading212Api } from '../utils/banking';
 
 interface EnableBankingModalProps {
   isOpen: boolean;
@@ -12,6 +12,7 @@ interface EnableBankingModalProps {
   partners: PartnerProfile[];
   onSyncAccount: (accountId: string) => Promise<void>;
   onSyncAllAccounts: () => Promise<void>;
+  onConnectTrading212: (connectionId: string, ownerId: OwnerId) => Promise<Trading212SyncResult>;
   notice: { type: 'success' | 'error' | 'info'; text: string } | null;
   onClearNotice: () => void;
 }
@@ -21,7 +22,6 @@ const COUNTRIES = [
   { code: 'CZ', label: 'Česko' },
   { code: 'AT', label: 'Rakúsko' },
   { code: 'LT', label: 'Litva (Revolut)' },
-  { code: 'FI', label: 'Fínsko – sandbox Mock ASPSP' },
 ];
 
 export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
@@ -31,6 +31,7 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
   partners,
   onSyncAccount,
   onSyncAllAccounts,
+  onConnectTrading212,
   notice,
   onClearNotice,
 }) => {
@@ -44,10 +45,14 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
   const [owner, setOwner] = useState<OwnerId>('joint');
   const [busy, setBusy] = useState<string | null>(null); // 'all' | accountId | 'auth'
   const [error, setError] = useState<string | null>(null);
+  const [t212Connections, setT212Connections] = useState<Trading212Connection[] | null>(null);
+  const [t212Owner, setT212Owner] = useState<OwnerId>('partner1');
+  const [t212Success, setT212Success] = useState<string | null>(null);
 
   const p1 = partners.find((p) => p.id === 'partner1');
   const p2 = partners.find((p) => p.id === 'partner2');
-  const connected = accounts.filter((a) => a.enableBankingUid);
+  const connected = accounts.filter((a) => a.enableBankingUid || a.trading212Connection);
+  const t212Pending = (t212Connections || []).filter((c) => !accounts.some((a) => a.trading212Connection === c.id));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -58,6 +63,10 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
         setRedirectUrl(s.redirectUrl);
       })
       .catch(() => setConfigured(false));
+    trading212Api
+      .status()
+      .then(setT212Connections)
+      .catch(() => setT212Connections([]));
   }, [isOpen]);
 
   useEffect(() => {
@@ -85,6 +94,7 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
     setError(null);
+    setT212Success(null);
     onClearNotice();
     try {
       await fn();
@@ -108,13 +118,19 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
       window.location.href = url; // presmerovanie do banky na prihlásenie a súhlas
     });
 
+  const handleConnectT212 = (connectionId: string) =>
+    run(`t212-${connectionId}`, async () => {
+      const r = await onConnectTrading212(connectionId, t212Owner);
+      setT212Success(`Trading 212 pripojený: hodnota ${formatCurrency(r.totalValue)}, ${r.transactions.length} dividend/úrokov za posledný rok.`);
+    });
+
   const ownerOptions: { id: OwnerId; label: string }[] = [
     { id: 'joint', label: 'Spoločný' },
     { id: 'partner1', label: p1?.name || 'Partner 1' },
     { id: 'partner2', label: p2?.name || 'Partner 2' },
   ];
 
-  const banner = error ? { type: 'error' as const, text: error } : notice;
+  const banner = error ? { type: 'error' as const, text: error } : t212Success ? { type: 'success' as const, text: t212Success } : notice;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
@@ -184,6 +200,11 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
                         <div className="text-sm text-white truncate">{acc.name}</div>
                         <div className="text-[11px] text-neutral-500">
                           {acc.institution} • {expired ? <span className="text-rose-400">súhlas vypršal</span> : `sync ${formatSyncTime(acc.lastSyncedAt)}`}
+                          {acc.trading212Connection && acc.trading212Invested !== undefined && (
+                            <>
+                              {' '}• investované {formatCurrency(acc.trading212Invested)} • hotovosť {formatCurrency(acc.trading212Cash ?? 0)}
+                            </>
+                          )}
                         </div>
                       </div>
                       <div className="text-sm font-mono text-white">{formatCurrency(acc.balance)}</div>
@@ -202,6 +223,70 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
             )}
           </section>
 
+          {/* Trading 212 – investičný účet cez vlastné API (Enable Banking ho nepodporuje) */}
+          <section className="space-y-3">
+            <h4 className="text-xs font-medium text-neutral-400 uppercase tracking-wider">Trading 212</h4>
+            {t212Connections === null ? (
+              <p className="text-sm text-neutral-500">Overujem nastavenie…</p>
+            ) : t212Connections.length === 0 ? (
+              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-400 space-y-2">
+                <div className="flex items-center gap-2 text-neutral-200 font-medium">
+                  <Info className="w-4 h-4 text-sky-400" />
+                  Trading 212 ešte nie je nastavený na serveri
+                </div>
+                <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                  <li>V aplikácii Trading 212 vytvorte API kľúč iba s právami na čítanie (account, history) a povoľte verejnú IP servera.</li>
+                  <li>
+                    Do <code className="text-neutral-200">.env</code> na serveri nastavte <code className="text-neutral-200">TRADING212_API_KEY</code> a{' '}
+                    <code className="text-neutral-200">TRADING212_API_SECRET</code> (druhý partner: <code className="text-neutral-200">TRADING212_2_…</code>).
+                  </li>
+                  <li>Reštartujte server.</li>
+                </ol>
+              </div>
+            ) : t212Pending.length === 0 ? (
+              <p className="text-sm text-neutral-500">Všetky nastavené účty Trading 212 sú pripojené (vidíte ich vyššie).</p>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <div className="text-xs text-neutral-400 mb-1.5">Komu účet patrí</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-neutral-950 border border-neutral-800">
+                    {ownerOptions.map((o) => (
+                      <button
+                        key={o.id}
+                        onClick={() => setT212Owner(o.id)}
+                        className={`py-1.5 rounded-md text-xs font-medium transition ${
+                          t212Owner === o.id ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-neutral-200'
+                        }`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {t212Pending.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-neutral-950 border border-neutral-800">
+                    <div className="flex items-center gap-2 text-sm text-neutral-200">
+                      <TrendingUp className="w-4 h-4 text-emerald-400" />
+                      Kľúč {c.id}
+                      {c.env === 'demo' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">demo</span>}
+                    </div>
+                    <button
+                      onClick={() => handleConnectT212(c.id)}
+                      disabled={busy !== null}
+                      className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-neutral-200 text-neutral-950 font-semibold text-xs flex items-center gap-1.5 transition disabled:opacity-40"
+                    >
+                      {busy === `t212-${c.id}` ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                      Pripojiť
+                    </button>
+                  </div>
+                ))}
+                <p className="text-[11px] text-neutral-500 leading-relaxed">
+                  Načíta sa hodnota účtu, dividendy, úroky a poplatky. Vklady, výbery a nákupy akcií sa neimportujú, aby sa výdavky nezdvojili s bankou.
+                </p>
+              </div>
+            )}
+          </section>
+
           {/* Pripojiť novú banku */}
           <section className="space-y-3">
             <h4 className="text-xs font-medium text-neutral-400 uppercase tracking-wider">Pripojiť banku</h4>
@@ -215,7 +300,7 @@ export const EnableBankingModal: React.FC<EnableBankingModalProps> = ({
                   Enable Banking ešte nie je nastavený na serveri
                 </div>
                 <ol className="list-decimal list-inside space-y-1 leading-relaxed">
-                  <li>V Enable Banking Control Paneli otvorte svoju aplikáciu (sandbox alebo production).</li>
+                  <li>V Enable Banking Control Paneli otvorte svoju production aplikáciu.</li>
                   <li>
                     Do povolených redirect URL pridajte <code className="text-neutral-200">{redirectUrl || 'http://localhost:3000/api/banking/callback'}</code>
                   </li>

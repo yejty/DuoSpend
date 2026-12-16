@@ -54,8 +54,8 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
   const [hoveredCategory, setHoveredCategory] = useState<Category | null>(null);
 
-  const p1 = partners.find(p => p.id === 'partner1') || { name: 'Daniel' };
-  const p2 = partners.find(p => p.id === 'partner2') || { name: 'Janka' };
+  const p1 = partners.find(p => p.id === 'partner1') || { name: 'Partner A' };
+  const p2 = partners.find(p => p.id === 'partner2') || { name: 'Partner B' };
 
   const activeIncome = useMemo(() => {
     const rec = monthlyIncomes?.find(m => m.month === selectedMonth) || monthlyIncomes?.[0] || {
@@ -169,7 +169,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             </h2>
           </div>
 
-          {/* Scope Selector: Všetky výdavky | Spoločné | Súkromné (Daniel / Janka) */}
+          {/* Scope Selector: Všetky výdavky | Spoločné | Súkromné (Partner A / Partner B) */}
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-neutral-950 rounded-lg border border-neutral-800 text-xs">
             <button
               onClick={() => setScope('combined')}

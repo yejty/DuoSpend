@@ -322,11 +322,11 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   </div>
                 </div>
 
-                {acc.enableBankingUid && (
+                {(acc.enableBankingUid || acc.trading212Connection) && (
                   <div className="mt-2 px-2.5 py-1 rounded bg-neutral-950 border border-neutral-900 flex items-center justify-between text-[10px] text-neutral-400">
                     <span className="flex items-center gap-1.5 text-emerald-400">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      <span>Prepojené s bankou</span>
+                      <span>{acc.trading212Connection ? 'Prepojené s Trading 212' : 'Prepojené s bankou'}</span>
                     </span>
                     <span>sync {formatSyncTime(acc.lastSyncedAt)}</span>
                   </div>

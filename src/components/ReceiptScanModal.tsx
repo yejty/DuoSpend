@@ -113,72 +113,10 @@ export const ReceiptScanModal: React.FC<ReceiptScanModalProps> = ({
         setSelectedCategory(d.category);
       }
     } catch (err: any) {
-      console.warn('Backend receipt analysis fallback:', err);
-      const mockResult: ReceiptAnalysisResult = {
-        merchant: 'Lidl Slovenská republika',
-        date: new Date().toISOString().split('T')[0],
-        totalAmount: 48.75,
-        currency: '€',
-        taxAmount: 8.12,
-        category: 'Potraviny a domácnosť',
-        suggestedAccountType: 'shared',
-        isSharedExpense: true,
-        splitRationale: 'Potraviny a suroviny do spoločnej domácnosti.',
-        splitPerPerson: 24.38,
-        summary: 'Nákup potravín a zeleniny.',
-        items: [
-          { name: 'Kvasový chlieb', quantity: 1, price: 2.19 },
-          { name: 'Bio mlieko 1L', quantity: 2, price: 2.78 },
-          { name: 'Slovenské maslo', quantity: 2, price: 4.98 },
-          { name: 'Jablká Gala 1kg', quantity: 1, price: 1.89 },
-          { name: 'Kuracie prsia', quantity: 1, price: 8.50 },
-        ],
-      };
-      setAnalysis(mockResult);
-      setEditableMerchant(mockResult.merchant);
-      setEditableAmount(mockResult.totalAmount.toString());
-      setEditableDate(mockResult.date);
-      setIsShared(mockResult.isSharedExpense);
-      setSelectedCategory(mockResult.category);
-      setErrorMsg(`Upozornenie: ${err.message}. Načítaná ukážková účtenka pre test.`);
+      setErrorMsg(err.message || 'Nepodarilo sa spracovať účtenku.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleLoadSampleReceipt = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 480;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#fafafa';
-      ctx.fillRect(0, 0, 400, 480);
-      ctx.fillStyle = '#18181b';
-      ctx.font = 'bold 20px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('LIDL SLOVENSKO v.o.s.', 200, 45);
-      ctx.font = '13px monospace';
-      ctx.fillText('Bratislava - Ružinov', 200, 70);
-      ctx.fillText('Dátum: 2026-10-28', 200, 90);
-      ctx.fillRect(35, 105, 330, 1.5);
-      ctx.textAlign = 'left';
-      ctx.fillText('Kvasový chlieb             2.19 €', 45, 140);
-      ctx.fillText('Bio mlieko 2x              2.78 €', 45, 170);
-      ctx.fillText('Slovenské maslo 2x         4.98 €', 45, 200);
-      ctx.fillText('Jablká 1kg                 1.89 €', 45, 230);
-      ctx.fillText('Kuracie prsia              8.50 €', 45, 260);
-      ctx.fillRect(35, 290, 330, 1.5);
-      ctx.font = 'bold 15px monospace';
-      ctx.fillText('SPOLU CELKOM:             48.75 €', 45, 330);
-      ctx.fillText('Z TOHO DPH 20%:            8.12 €', 45, 360);
-      ctx.font = '12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('ĎAKUJEME ZA VÁŠ NÁKUP', 200, 420);
-    }
-    const sampleUrl = canvas.toDataURL('image/jpeg');
-    setImagePreview(sampleUrl);
-    analyzeReceipt(sampleUrl, 'image/jpeg');
   };
 
   const handleConfirmSave = () => {
@@ -276,14 +214,6 @@ export const ReceiptScanModal: React.FC<ReceiptScanModalProps> = ({
                 />
               </div>
 
-              <div className="text-center">
-                <button
-                  onClick={handleLoadSampleReceipt}
-                  className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 text-xs transition"
-                >
-                  Otestovať na vzorovom bločku (€)
-                </button>
-              </div>
             </div>
           ) : (
             <div className="space-y-3">

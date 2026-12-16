@@ -3,7 +3,7 @@ dist
 .git
 .idea
 .claude
-.data
+.data*
 keys
 *.pem
 .env*

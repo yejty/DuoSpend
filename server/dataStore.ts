@@ -68,25 +68,6 @@ export function registerDataRoutes(app: Express) {
     res.json(snapshot());
   });
 
-  // Prvé naplnenie servera (migrácia z localStorage prehliadača). Len ak je úložisko prázdne.
-  app.post('/api/data/import', (req: Request, res: Response) => {
-    if (Object.keys(state.entries).length > 0) {
-      return res.status(409).json({ error: 'Úložisko už obsahuje dáta.', ...snapshot() });
-    }
-    const input = req.body?.data;
-    if (!input || typeof input !== 'object') return res.status(400).json({ error: 'Chýbajú dáta.' });
-    const now = new Date().toISOString();
-    const entries: StateFile['entries'] = {};
-    for (const k of DATA_KEYS) {
-      if (input[k] === undefined) continue;
-      if (!Array.isArray(input[k])) return res.status(400).json({ error: `Neplatná hodnota pre ${k}.` });
-      entries[k] = { value: input[k], rev: 1, updatedAt: now };
-    }
-    state = { version: 1, entries };
-    persist();
-    res.json(snapshot());
-  });
-
   app.put('/api/data/:key', (req: Request, res: Response) => {
     const key = req.params.key;
     if (!isDataKey(key)) return res.status(404).json({ error: 'Neznámy kľúč.' });

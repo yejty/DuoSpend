@@ -38,13 +38,13 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
     onSavePartners([
       {
         id: 'partner1',
-        name: name1.trim() || 'Daniel',
+        name: name1.trim() || 'Partner A',
         defaultMonthlyIncome: parseFloat(income1) || 0,
         avatarColor: color1,
       },
       {
         id: 'partner2',
-        name: name2.trim() || 'Janka',
+        name: name2.trim() || 'Partner B',
         defaultMonthlyIncome: parseFloat(income2) || 0,
         avatarColor: color2,
       },
@@ -87,7 +87,7 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
           <div className="p-3 rounded-lg bg-zinc-950 border border-violet-500/30 space-y-2">
             <div className="flex items-center gap-1.5 font-semibold text-violet-300">
               <span className="w-2.5 h-2.5 rounded-full bg-violet-400" />
-              <span>{name1 || 'Daniel'}</span>
+              <span>{name1 || 'Partner A'}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -116,7 +116,7 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
           <div className="p-3 rounded-lg bg-zinc-950 border border-amber-500/30 space-y-2">
             <div className="flex items-center gap-1.5 font-semibold text-amber-300">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-              <span>{name2 || 'Janka'}</span>
+              <span>{name2 || 'Partner B'}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>

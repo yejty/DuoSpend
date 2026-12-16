@@ -41,8 +41,8 @@ export const TrendsTab: React.FC<TrendsTabProps> = ({
   const [hoveredTrendIndex, setHoveredTrendIndex] = useState<number | null>(null);
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>('2026-10');
 
-  const p1 = partners.find(p => p.id === 'partner1') || { name: 'Daniel' };
-  const p2 = partners.find(p => p.id === 'partner2') || { name: 'Janka' };
+  const p1 = partners.find(p => p.id === 'partner1') || { name: 'Partner A' };
+  const p2 = partners.find(p => p.id === 'partner2') || { name: 'Partner B' };
 
   // Generate list of months for selected timeframe (6 or 12 months ending at 2026-11)
   const monthsList = useMemo(() => {

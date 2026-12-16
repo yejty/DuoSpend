@@ -66,6 +66,31 @@ export const bankingApi = {
   disconnect: (uid: string) => request<{ ok: boolean }>(`/api/banking/accounts/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
 };
 
+export interface Trading212Connection {
+  id: string;
+  env: 'live' | 'demo';
+}
+
+export interface Trading212SyncResult {
+  accountId: number;
+  currency: string;
+  totalValue: number;
+  cash: number;
+  invested: number;
+  unrealizedProfitLoss: number;
+  transactions: BankTx[];
+  syncedAt: string;
+}
+
+export const trading212Api = {
+  status: () => request<{ connections: Trading212Connection[] }>('/api/trading212/status').then((r) => r.connections),
+  sync: (connectionId: string, since?: string) =>
+    request<Trading212SyncResult>(`/api/trading212/${encodeURIComponent(connectionId)}/sync`, {
+      method: 'POST',
+      body: JSON.stringify({ since }),
+    }),
+};
+
 export function formatSyncTime(iso?: string): string {
   if (!iso) return 'nikdy';
   const diffMin = Math.round((Date.now() - new Date(iso).getTime()) / 60000);

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /**
  * Synchronizácia stavu apky so serverom (/api/data).
  *
- * - Pri štarte načíta dáta zo servera. Ak je server prázdny, nahrá tam aktuálne dáta
- *   z prehliadača (jednorazová migrácia z localStorage).
+ * - Pri štarte načíta dáta zo servera. Prázdny server = prázdna apka (žiadna migrácia
+ *   ani ukážkové dáta z prehliadača).
  * - Zmeny ukladá s malým oneskorením. Každý kľúč má revíziu; ak ho medzitým zmenil partner
  *   na inom zariadení, server vráti 409 a prevezmeme jeho verziu (nič sa potichu neprepíše).
  * - Každých 15 s a pri návrate do okna si stiahne novšie dáta.
@@ -107,20 +107,7 @@ export function useServerSync(bindings: Record<SyncKey, SyncBinding>, onConflict
     try {
       const res = await fetch('/api/data', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      let snap: ServerSnapshot = await res.json();
-
-      if (!snap.initialized) {
-        const data: Partial<Record<SyncKey, unknown[]>> = {};
-        for (const k of SYNC_KEYS) data[k] = b.current[k].value;
-        const imp = await fetch('/api/data/import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data }),
-        });
-        // 409 = iné zariadenie bolo rýchlejšie – vtedy platia dáta zo servera
-        if (!imp.ok && imp.status !== 409) throw new Error(`HTTP ${imp.status}`);
-        snap = await imp.json();
-      }
+      const snap: ServerSnapshot = await res.json();
 
       for (const k of SYNC_KEYS) {
         const entry = snap.data[k];

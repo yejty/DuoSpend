@@ -54,8 +54,8 @@ export function SavingsTab({
   const [formInstitution, setFormInstitution] = useState('');
   const [formNote, setFormNote] = useState('');
 
-  const partner1 = partners.find(p => p.id === 'partner1') || { name: 'Daniel' };
-  const partner2 = partners.find(p => p.id === 'partner2') || { name: 'Janka' };
+  const partner1 = partners.find(p => p.id === 'partner1') || { name: 'Partner A' };
+  const partner2 = partners.find(p => p.id === 'partner2') || { name: 'Partner B' };
 
   // Calculate totals
   const totalSavings = savings.reduce((acc, item) => acc + item.currentAmount, 0);

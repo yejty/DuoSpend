@@ -6,13 +6,11 @@ import {
   Share2, 
   Lock, 
   FileText, 
-  Sparkles,
   ArrowRight,
   Tag,
   AlertCircle
 } from 'lucide-react';
 import { AccountType, BankAccount, Category, OwnerId, PartnerProfile, Transaction } from '../types';
-import { sampleStatementPresets } from '../data/sampleStatements';
 import { formatCurrency } from '../utils/calculations';
 
 interface PdfImportModalProps {
@@ -137,47 +135,10 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
         })),
       });
     } catch (err: any) {
-      console.warn('Backend parse notice, using sample preset template:', err);
-      setErrorMsg(`Upozornenie spracovania: ${err.message}. Načítaná vzorka pre otestovanie.`);
-      const sample = sampleStatementPresets[0];
-      setParsedPreview({
-        bankName: sample.bankName,
-        accountNumberMasked: sample.accountNumberMasked,
-        statementPeriod: sample.period,
-        currency: '€',
-        ownerId: sample.ownerId,
-        accountType: sample.suggestedAccountType,
-        fileName: file.name,
-        transactions: sample.transactions.map((t, idx) => ({
-          ...t,
-          id: `sample-${idx}`,
-          selected: true,
-        })),
-      });
+      setErrorMsg(err.message || 'Nepodarilo sa spracovať výpis.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleLoadSample = (presetId: string) => {
-    const preset = sampleStatementPresets.find(p => p.id === presetId);
-    if (!preset) return;
-
-    setErrorMsg(null);
-    setParsedPreview({
-      bankName: preset.bankName,
-      accountNumberMasked: preset.accountNumberMasked,
-      statementPeriod: preset.period,
-      currency: '€',
-      ownerId: preset.ownerId,
-      accountType: preset.suggestedAccountType,
-      fileName: preset.fileName,
-      transactions: preset.transactions.map((t, idx) => ({
-        ...t,
-        id: `preset-${idx}`,
-        selected: true,
-      })),
-    });
   };
 
   const handleBatchSetShared = (sharedState: boolean) => {
@@ -318,40 +279,6 @@ export const PdfImportModal: React.FC<PdfImportModalProps> = ({
                 >
                   Vybrať súbor z disku
                 </button>
-              </div>
-
-              {/* Sample Presets */}
-              <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="text-xs font-medium text-zinc-300 flex items-center gap-1.5 mb-2.5">
-                  <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-                  <span>Alebo otestujte na ukážkových výpisoch slovenských bánk:</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    onClick={() => handleLoadSample('sample-vub-alex')}
-                    className="p-2.5 text-left rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition"
-                  >
-                    <div className="text-xs font-semibold text-zinc-200">VÚB Alex</div>
-                    <div className="text-[11px] text-zinc-500">Súkromný • 5 txs</div>
-                  </button>
-
-                  <button
-                    onClick={() => handleLoadSample('sample-csob-sam')}
-                    className="p-2.5 text-left rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition"
-                  >
-                    <div className="text-xs font-semibold text-zinc-200">ČSOB Sam</div>
-                    <div className="text-[11px] text-zinc-500">Súkromný • 4 txs</div>
-                  </button>
-
-                  <button
-                    onClick={() => handleLoadSample('sample-tatra-joint')}
-                    className="p-2.5 text-left rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition"
-                  >
-                    <div className="text-xs font-semibold text-zinc-200">Tatra Spoločný</div>
-                    <div className="text-[11px] text-zinc-500">Spoločný pár • 4 txs</div>
-                  </button>
-                </div>
               </div>
             </div>
           ) : (

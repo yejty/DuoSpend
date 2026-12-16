@@ -30,6 +30,14 @@ export interface BankAccount {
   lastSyncedAt?: string;
   /** Dokedy platí súhlas s bankou (ISO) */
   consentValidUntil?: string;
+  /** ID pripojenia Trading 212 na serveri ("1" / "2" podľa .env) – kľúče zostávajú len na serveri */
+  trading212Connection?: string;
+  /** Číslo účtu v Trading 212 */
+  trading212AccountId?: number;
+  /** Trading 212: voľná hotovosť a aktuálna hodnota investícií */
+  trading212Cash?: number;
+  trading212Invested?: number;
+  trading212UnrealizedPL?: number;
 }
 
 export type Category =

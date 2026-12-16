@@ -61,8 +61,8 @@ export const OWNER_COLORS = {
     avatarBg: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
   },
   partner1: {
-    name: 'Daniel',
-    shortLabel: 'Daniel',
+    name: 'Partner A',
+    shortLabel: 'Partner A',
     hex: '#8b5cf6', // Violet
     bgClass: 'bg-violet-500/10 text-violet-400 border-violet-500/30',
     badgeClass: 'bg-violet-950/80 text-violet-300 border-violet-700/60',
@@ -71,8 +71,8 @@ export const OWNER_COLORS = {
     avatarBg: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
   },
   partner2: {
-    name: 'Janka',
-    shortLabel: 'Janka',
+    name: 'Partner B',
+    shortLabel: 'Partner B',
     hex: '#f59e0b', // Amber
     bgClass: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
     badgeClass: 'bg-amber-950/80 text-amber-300 border-amber-700/60',

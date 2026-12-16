@@ -20,27 +20,26 @@ import { AdvisorChatDrawer } from './components/AdvisorChatDrawer';
 import { CoupleSettingsModal } from './components/CoupleSettingsModal';
 import { EnableBankingModal } from './components/EnableBankingModal';
 import { WarrantyArchiveModal } from './components/WarrantyArchiveModal';
-import { bankingApi, BankImportResult, BankTx, maskIban } from './utils/banking';
+import { bankingApi, BankImportResult, BankTx, maskIban, trading212Api, Trading212SyncResult } from './utils/banking';
 import { useServerSync } from './utils/serverSync';
 
-const STORAGE_KEY_ACCOUNTS = 'duospend_sk_accounts_v2';
-const STORAGE_KEY_TXS = 'duospend_sk_transactions_v2';
-const STORAGE_KEY_PARTNERS = 'duospend_sk_partners_v2';
-const STORAGE_KEY_INCOMES = 'duospend_sk_incomes_v2';
-const STORAGE_KEY_SAVINGS = 'duospend_sk_savings_v1';
 const STORAGE_KEY_AI_ENABLED = 'duospend_ai_enabled';
 
-// Staré dáta z localStorage sa už nezapisujú – čítajú sa len pri prvom nahraní na server (migrácia).
-function readLegacy<T>(key: string, fallback: T): T {
-  try {
-    const saved = localStorage.getItem(key);
-    return saved ? JSON.parse(saved) : fallback;
-  } catch {
-    return fallback;
-  }
+// Staré kľúče z čias ukážkových dát v prehliadači – už sa nepoužívajú, len sa zmažú
+const LEGACY_STORAGE_KEYS = [
+  'duospend_sk_accounts_v2',
+  'duospend_sk_transactions_v2',
+  'duospend_sk_partners_v2',
+  'duospend_sk_incomes_v2',
+  'duospend_sk_savings_v1',
+];
+try {
+  LEGACY_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
+} catch {
+  /* ignore */
 }
 
-// Prázdny štart: nový server bez dát z prehliadača začína bez ukážkových dát
+// Prázdny štart: všetky dáta prídu zo servera (napĺňa ich Enable Banking)
 const EMPTY_PARTNERS: PartnerProfile[] = [
   { id: 'partner1', name: 'Partner A', avatarColor: '#8b5cf6', defaultMonthlyIncome: 0 },
   { id: 'partner2', name: 'Partner B', avatarColor: '#f59e0b', defaultMonthlyIncome: 0 },
@@ -49,35 +48,15 @@ const isUnconfiguredCouple = (list: PartnerProfile[]) =>
   list.length > 0 && list.every((p) => EMPTY_PARTNERS.some((e) => e.id === p.id && e.name === p.name));
 
 const normalizePartners = (list: PartnerProfile[]): PartnerProfile[] =>
-  list.map((p) => {
-    let name = p.name;
-    if (p.id === 'partner1' && (name === 'Alex' || name === 'Osoba 1' || name === 'Partner 1')) name = 'Daniel';
-    if (p.id === 'partner2' && (name === 'Sam' || name === 'Osoba 2' || name === 'Partner 2')) name = 'Janka';
-    const avatarColor = p.id === 'partner1' ? '#8b5cf6' : '#f59e0b';
-    return { ...p, name, avatarColor };
-  });
+  list.map((p) => ({ ...p, avatarColor: p.id === 'partner1' ? '#8b5cf6' : '#f59e0b' }));
 
 const normalizeAccounts = (list: BankAccount[]): BankAccount[] =>
   list.map((a) => {
-    let name = a.name;
-    if (name.includes('Alex')) name = name.replace('Alex', 'Daniel');
-    if (name.includes('Sam')) name = name.replace('Sam', 'Janka');
     let color = a.color;
     if (a.ownerId === 'joint') color = '#0284c7';
     if (a.ownerId === 'partner1') color = '#8b5cf6';
     if (a.ownerId === 'partner2') color = '#f59e0b';
-    return { ...a, name, color };
-  });
-
-const normalizeTransactions = (list: Transaction[]): Transaction[] =>
-  list.map((tx) => {
-    let desc = tx.description;
-    if (desc.includes('Alex')) desc = desc.replace('Alex', 'Daniel');
-    if (desc.includes('Sam')) desc = desc.replace('Sam', 'Janka');
-    let note = tx.note;
-    if (note?.includes('Alex')) note = note.replace('Alex', 'Daniel');
-    if (note?.includes('Sam')) note = note.replace('Sam', 'Janka');
-    return { ...tx, description: desc, note };
+    return { ...a, color };
   });
 
 export default function App() {
@@ -115,26 +94,18 @@ export default function App() {
   const [bankingNotice, setBankingNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   // Spoločné dáta páru – zdroj pravdy je server (/api/data)
-  const [partners, setPartners] = useState<PartnerProfile[]>(() =>
-    normalizePartners(readLegacy(STORAGE_KEY_PARTNERS, EMPTY_PARTNERS))
-  );
-  const [accounts, setAccounts] = useState<BankAccount[]>(() =>
-    normalizeAccounts(readLegacy<BankAccount[]>(STORAGE_KEY_ACCOUNTS, []))
-  );
-  const [transactions, setTransactions] = useState<Transaction[]>(() =>
-    normalizeTransactions(readLegacy<Transaction[]>(STORAGE_KEY_TXS, []))
-  );
-  const [monthlyIncomes, setMonthlyIncomes] = useState<MonthlyIncomeRecord[]>(() =>
-    readLegacy<MonthlyIncomeRecord[]>(STORAGE_KEY_INCOMES, [])
-  );
-  const [savings, setSavings] = useState<SavingsItem[]>(() => readLegacy<SavingsItem[]>(STORAGE_KEY_SAVINGS, []));
+  const [partners, setPartners] = useState<PartnerProfile[]>(EMPTY_PARTNERS);
+  const [accounts, setAccounts] = useState<BankAccount[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [monthlyIncomes, setMonthlyIncomes] = useState<MonthlyIncomeRecord[]>([]);
+  const [savings, setSavings] = useState<SavingsItem[]>([]);
 
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const sync = useServerSync(
     {
       partners: { value: partners, set: setPartners, normalize: normalizePartners },
       accounts: { value: accounts, set: setAccounts, normalize: normalizeAccounts },
-      transactions: { value: transactions, set: setTransactions, normalize: normalizeTransactions },
+      transactions: { value: transactions, set: setTransactions },
       monthlyIncomes: { value: monthlyIncomes, set: setMonthlyIncomes },
       savings: { value: savings, set: setSavings },
     },
@@ -303,8 +274,26 @@ export default function App() {
     });
   };
 
+  const applyTrading212Result = (r: Trading212SyncResult) => ({
+    balance: r.totalValue,
+    trading212AccountId: r.accountId,
+    trading212Cash: r.cash,
+    trading212Invested: r.invested,
+    trading212UnrealizedPL: r.unrealizedProfitLoss,
+    lastSyncedAt: r.syncedAt,
+  });
+
   const handleSyncAccount = async (accountId: string) => {
     const acc = accounts.find((a) => a.id === accountId);
+    if (acc?.trading212Connection) {
+      const from = acc.lastSyncedAt
+        ? new Date(new Date(acc.lastSyncedAt).getTime() - 5 * 86400000).toISOString().slice(0, 10)
+        : undefined;
+      const result = await trading212Api.sync(acc.trading212Connection, from);
+      setAccounts((prev) => prev.map((a) => (a.id === accountId ? { ...a, ...applyTrading212Result(result) } : a)));
+      mergeBankTransactions(acc.id, acc.ownerId, acc.accountType === 'shared', result.transactions);
+      return;
+    }
     if (!acc?.enableBankingUid) throw new Error('Tento účet nie je prepojený s bankou.');
     // Načítaj s malým prekryvom, duplicity odfiltruje externalId
     const from = acc.lastSyncedAt
@@ -322,7 +311,7 @@ export default function App() {
   };
 
   const handleSyncAllAccounts = async () => {
-    const connected = accounts.filter((a) => a.enableBankingUid);
+    const connected = accounts.filter((a) => a.enableBankingUid || a.trading212Connection);
     const errors: string[] = [];
     for (const acc of connected) {
       try {
@@ -332,6 +321,35 @@ export default function App() {
       }
     }
     if (errors.length) throw new Error(errors.join(' • '));
+  };
+
+  // Trading 212 – prvé pripojenie investičného účtu (kľúče sú v .env na serveri)
+  const handleConnectTrading212 = async (connectionId: string, ownerId: OwnerId) => {
+    const result = await trading212Api.sync(connectionId);
+    const existing = accounts.find((a) => a.trading212Connection === connectionId);
+    const owner = partners.find((p) => p.id === ownerId);
+    const ownerLabel = ownerId === 'joint' ? 'Spoločný' : owner?.name || '';
+    const accountId = existing?.id || `acc-t212-${Date.now()}`;
+    if (existing) {
+      setAccounts((prev) => prev.map((a) => (a.id === existing.id ? { ...a, ...applyTrading212Result(result) } : a)));
+    } else {
+      const newAcc: BankAccount = {
+        id: accountId,
+        name: `Trading 212 • ${ownerLabel}`.trim(),
+        institution: 'Trading 212',
+        accountNumberMask: `č. ${String(result.accountId).slice(-4)}`,
+        ownerId,
+        accountType: ownerId === 'joint' ? 'shared' : 'private',
+        currency: '€',
+        color: ownerId === 'joint' ? '#0284c7' : owner?.avatarColor || '#8b5cf6',
+        importedAt: new Date().toISOString().split('T')[0],
+        trading212Connection: connectionId,
+        ...applyTrading212Result(result),
+      };
+      setAccounts((prev) => [newAcc, ...prev]);
+    }
+    mergeBankTransactions(accountId, existing?.ownerId || ownerId, (existing?.accountType || (ownerId === 'joint' ? 'shared' : 'private')) === 'shared', result.transactions);
+    return result;
   };
 
   const handleBankImport = (result: BankImportResult) => {
@@ -614,6 +632,7 @@ export default function App() {
         partners={partners}
         onSyncAccount={handleSyncAccount}
         onSyncAllAccounts={handleSyncAllAccounts}
+        onConnectTrading212={handleConnectTrading212}
         notice={bankingNotice}
         onClearNotice={() => setBankingNotice(null)}
       />

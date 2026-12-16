@@ -1,6 +1,6 @@
-# Nasadenie DuoSpend na domáci server (Docker + Tailscale)
+# Nasadenie DuoSpend na domáci server (npm alebo Docker + Tailscale)
 
-Apka beží v Dockeri a je dostupná dvoma cestami:
+Apka beží cez `npm start` alebo v Dockeri a je dostupná dvoma cestami:
 
 - **z domácej Wi-Fi:** `http://<IP servera>:3080` (napr. `http://192.168.1.50:3080`) – na bežné používanie,
 - **cez Tailscale Serve:** `https://<server>.<tailnet>.ts.net` – HTTPS adresa len pre zariadenia
@@ -12,6 +12,47 @@ zariadenie vidí to isté. Prepínač AI funkcií je naďalej nastavenie každé
 
 > Apka nemá prihlasovanie. Port 3080 nikdy nepresmerovávaj na routeri do internetu
 > a nepoužívaj `tailscale funnel` – oboje by apku zverejnilo.
+
+
+## Nasadenie bez Dockeru (npm)
+
+Na serveri stačí Node.js 22+.
+
+```bash
+git pull                     # alebo prvé stiahnutie: git clone <repo> duospend && cd duospend
+npm ci
+npm run build                # zostaví frontend do dist/
+npm start                    # beží produkčne (servíruje dist/), dáta ukladá do ./.data
+```
+
+`npm start` beží vždy v produkčnom režime. Ak chýba `dist/`, server sa nespustí a vypíše,
+že treba najprv `npm run build`. Po každom `git pull` spusti znova `npm ci`, `npm run build`
+a reštartuj server.
+
+V `.env` na serveri nastav:
+
+```
+ENABLE_BANKING_APP_ID="<id produkčnej aplikácie>"
+ENABLE_BANKING_PRIVATE_KEY_PATH="./keys/enablebanking.pem"   # kľúč PRODUKČNEJ aplikácie
+APP_URL="https://domaci-server.tail1234.ts.net"
+HOST="0.0.0.0"               # len v domácej sieti / Tailscale, nikdy nie do internetu
+PORT="3080"
+```
+
+Dáta sú v priečinku `.data/` vedľa apky (`app-state.json`, `banking.json`), iné miesto nastavíš
+cez `DATA_DIR`.
+
+### Prázdny štart, keď na serveri zostali staré (ukážkové) dáta
+
+Apka si dáta z prehliadača nikam nenahráva: čo je v `.data/`, to vidíte. Server zastav,
+priečinok presuň do zálohy (nemaž ho) a server spusti znova:
+
+```bash
+mv .data .data.backup-$(date +%Y%m%d)
+npm start
+```
+
+Ak si chceš zálohu neskôr zmazať, pamätaj, že obsahuje finančné dáta a bankové relácie.
 
 ## 1. Tailscale na serveri
 
@@ -56,6 +97,29 @@ https://domaci-server.tail1234.ts.net/api/banking/callback
 
 Musí sa presne zhodovať s `APP_URL` + `/api/banking/callback`.
 
+## 3b. Trading 212 (voliteľné)
+
+Enable Banking Trading 212 nepodporuje, apka ho preto číta cez oficiálne Trading 212 Public API.
+
+1. V aplikácii Trading 212 vytvor API kľúč **iba s právami na čítanie**: `account`,
+   `history:transactions`, `history:dividends`. Obchodovanie (orders) nechaj vypnuté.
+2. Do zoznamu povolených IP zadaj verejnú IPv4 servera (`curl -4 https://ifconfig.me` na serveri),
+   len samotnú adresu, prípadne s `/32`.
+3. Do `.env` na serveri pridaj:
+
+   ```
+   TRADING212_API_KEY="..."
+   TRADING212_API_SECRET="..."
+   # druhý partner: TRADING212_2_API_KEY / TRADING212_2_API_SECRET
+   ```
+
+4. Reštartuj apku (`docker compose up -d`, pri npm reštartuj proces) a v apke otvor
+   **Pripojiť banku → Trading 212 → Pripojiť**.
+
+Načíta sa celková hodnota účtu, dividendy, úroky a poplatky za posledný rok. Vklady, výbery a nákupy
+akcií sa neimportujú, aby sa výdavky nezdvojili s bankou. Ak sa domáca IP zmení, synchronizácia
+skončí chybou 401 – vtedy aktualizuj IP v nastaveniach kľúča.
+
 ## 4. Spustenie
 
 ```bash
@@ -87,16 +151,19 @@ dopĺňajú len nové pohyby.
 Z banky sa nenačítajú: sporenie, ručné transakcie, záruky, mesačné príjmy ani tvoje úpravy
 kategórií – tie zadáš v apke.
 
-## Presun existujúcich dát z PC na server (voliteľné)
+## Server už beží so starými (ukážkovými) dátami
 
-Ak chceš namiesto prázdneho štartu preniesť dáta z lokálneho behu na PC
-(`.data/app-state.json`), urob to pred prvým otvorením apky na serveri. Pozor: sandbox
-účty (Mock ASPSP) sa na serveri synchronizovať nedajú a ručne zadané transakcie sa môžu
-zdvojiť s pohybmi z banky.
+Apka si dáta z prehliadača ani z PC nikam nenahráva: čo je v Docker volume `duospend-data`,
+to vidíte. Ak tam zostali ukážkové alebo sandbox dáta, zálohuj volume a potom ho zmaž.
+
+> **Pozor:** `docker volume rm` natrvalo zmaže všetky dáta apky aj bankové relácie.
+> Najprv urob zálohu (príkaz nižšie v časti Bezpečnosť).
 
 ```bash
-docker compose cp app-state.json duospend:/data/app-state.json
-docker compose restart
+docker run --rm -v duospend-data:/d -v "$PWD":/b alpine tar czf /b/duospend-pred-vycistenim.tgz -C /d .
+docker compose down
+docker volume rm duospend-data
+docker compose up -d --build
 ```
 
 ## Aktualizácia
