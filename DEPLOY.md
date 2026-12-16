@@ -42,6 +42,43 @@ PORT="3080"
 Dáta sú v priečinku `.data/` vedľa apky (`app-state.json`, `banking.json`), iné miesto nastavíš
 cez `DATA_DIR`.
 
+### Automatické aktualizácie po pushnutí na GitHub (LXC / bez Dockeru)
+
+Server si každých 5 minút sám skontroluje GitHub. GitHub na server nevidí a nič naň neposiela,
+takže netreba otvárať porty ani ukladať na GitHub žiadne kľúče.
+
+Jednorazová inštalácia (ako root, v priečinku apky):
+
+```bash
+# odporúčané: apka beží pod samostatným používateľom, nie ako root
+useradd -r -m -s /usr/sbin/nologin duospend
+chown -R duospend: /cesta/k/duospend
+# ak apku teraz spúšťaš ručne (npm start), najprv ju zastav – port by bol obsadený
+bash deploy/install-autoupdate.sh --user duospend
+```
+
+Skript vytvorí systemd službu `duospend` (apka sa spustí aj po reštarte LXC) a časovač
+`duospend-update.timer`. Pri súkromnom repe musí mať používateľ `duospend` deploy kľúč
+(GitHub → repo → Settings → Deploy keys, **bez** práva zápisu) v `~duospend/.ssh` a `origin`
+musí byť SSH adresa (`git@github.com:...`).
+
+Čo sa stane po pushnutí na `main`:
+
+1. `git fetch` nájde novú verziu → `git merge --ff-only`, `npm ci`, kontrola typov (`tsc`).
+2. Frontend sa zostaví do `dist.new` a až po úspechu nahradí `dist`.
+3. Reštart služby a kontrola `/api/health`.
+4. Ak čokoľvek zlyhá, automaticky sa vráti predchádzajúca verzia.
+
+Necommitnuté zmeny v priečinku apky aktualizácia nikdy neprepíše – vtedy ju preskočí a zapíše to do logu.
+`.env`, `keys/` a `.data/` git ignoruje, aktualizácia ich nemení.
+
+```bash
+journalctl -u duospend-update        # čo robili aktualizácie
+systemctl start duospend-update      # aktualizovať hneď, bez čakania
+systemctl list-timers duospend-update
+systemctl disable --now duospend-update.timer   # vypnúť automatické aktualizácie
+```
+
 ### Prázdny štart, keď na serveri zostali staré (ukážkové) dáta
 
 Apka si dáta z prehliadača nikam nenahráva: čo je v `.data/`, to vidíte. Server zastav,

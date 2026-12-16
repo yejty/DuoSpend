@@ -1,0 +1,3 @@
+# Skripty a systemd jednotky pre Linux server musia mať LF konce riadkov
+*.sh text eol=lf
+deploy/** text eol=lf

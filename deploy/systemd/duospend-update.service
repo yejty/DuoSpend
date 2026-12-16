@@ -1,0 +1,14 @@
+[Unit]
+Description=DuoSpend – kontrola a inštalácia novej verzie z GitHubu
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Beží ako root, aby mohol reštartovať službu duospend; git a npm spúšťa ako @APP_USER@
+Environment=APP_DIR=@APP_DIR@
+Environment=APP_USER=@APP_USER@
+Environment=DEPLOY_BRANCH=@BRANCH@
+Environment=PATH=@NODE_BIN@:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/bin/bash @APP_DIR@/deploy/duospend-update.sh
+TimeoutStartSec=15min
