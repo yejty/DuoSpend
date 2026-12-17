@@ -18,6 +18,20 @@ import {
 import { OwnerId, PartnerProfile, SavingsCategory, SavingsItem } from '../types';
 import { OWNER_COLORS, SAVINGS_CATEGORY_COLORS } from '../utils/themeColors';
 import { formatCurrency } from '../utils/calculations';
+import { goalMonthlyAmount } from '../utils/transactionRules';
+
+type PresetId = NonNullable<SavingsItem['presetId']>;
+const PRESETS: { id: PresetId; name: string; category: SavingsCategory; hint: string }[] = [
+  { id: 'life-insurance', name: 'Životné poistenie', category: 'Poistenie', hint: 'zadaj ročné poistné' },
+  { id: 'property-insurance', name: 'Poistenie nehnuteľnosti a domácnosti', category: 'Poistenie', hint: 'zadaj ročné poistné' },
+  { id: 'vacation', name: 'Dovolenka', category: 'Ciele', hint: 'ročný rozpočet alebo suma do termínu' },
+];
+
+const SOURCE_LABELS: Record<string, string> = {
+  monthly: 'zadaná mesačná suma',
+  yearly: 'ročná suma ÷ 12',
+  target: 'zvyšok do cieľa ÷ mesiace do termínu',
+};
 
 interface SavingsTabProps {
   savings: SavingsItem[];
@@ -53,6 +67,9 @@ export function SavingsTab({
   const [formYearlyTarget, setFormYearlyTarget] = useState('');
   const [formInstitution, setFormInstitution] = useState('');
   const [formNote, setFormNote] = useState('');
+  const [formTargetDate, setFormTargetDate] = useState('');
+  const [formIncludeInMonthly, setFormIncludeInMonthly] = useState(false);
+  const [formPresetId, setFormPresetId] = useState<PresetId | undefined>(undefined);
 
   const partner1 = partners.find(p => p.id === 'partner1') || { name: 'Partner A' };
   const partner2 = partners.find(p => p.id === 'partner2') || { name: 'Partner B' };
@@ -86,19 +103,41 @@ export function SavingsTab({
     return true;
   });
 
-  const openAddModal = () => {
+  const openAddModal = (preset?: (typeof PRESETS)[number]) => {
     setEditingItem(null);
-    setFormName('');
-    setFormCategory('Rezerva');
+    setFormName(preset?.name || '');
+    setFormCategory(preset?.category || 'Ciele');
     setFormOwnerId('joint');
-    setFormCurrentAmount('');
+    setFormCurrentAmount('0');
     setFormTargetAmount('');
     setFormMonthlyContribution('');
     setFormYearlyTarget('');
     setFormInstitution('');
     setFormNote('');
+    setFormTargetDate('');
+    setFormIncludeInMonthly(Boolean(preset));
+    setFormPresetId(preset?.id);
     setIsModalOpen(true);
   };
+
+  const missingPresets = PRESETS.filter((p) => !savings.some((s) => s.presetId === p.id));
+  const monthlyIncluded = savings
+    .filter((s) => s.includeInMonthly)
+    .reduce((acc, s) => acc + goalMonthlyAmount(s).amount, 0);
+
+  const formPreview = goalMonthlyAmount({
+    id: '',
+    name: '',
+    category: formCategory,
+    ownerId: formOwnerId,
+    currentAmount: parseFloat(formCurrentAmount) || 0,
+    targetAmount: formTargetAmount ? parseFloat(formTargetAmount) : undefined,
+    monthlyContribution: formMonthlyContribution ? parseFloat(formMonthlyContribution) : undefined,
+    yearlyTarget: formYearlyTarget ? parseFloat(formYearlyTarget) : undefined,
+    targetDate: formTargetDate || undefined,
+    lastUpdated: '',
+  });
+  const isInsurance = formCategory === 'Poistenie';
 
   const openEditModal = (item: SavingsItem) => {
     setEditingItem(item);
@@ -108,9 +147,12 @@ export function SavingsTab({
     setFormCurrentAmount(item.currentAmount.toString());
     setFormTargetAmount(item.targetAmount ? item.targetAmount.toString() : '');
     setFormMonthlyContribution(item.monthlyContribution ? item.monthlyContribution.toString() : '');
-    setFormYearlyTarget(item.yearlyTarget ? item.yearlyTarget.toString() : (item.monthlyContribution ? (item.monthlyContribution * 12).toString() : ''));
+    setFormYearlyTarget(item.yearlyTarget ? item.yearlyTarget.toString() : '');
     setFormInstitution(item.institutionOrAccount || '');
     setFormNote(item.note || '');
+    setFormTargetDate(item.targetDate || '');
+    setFormIncludeInMonthly(Boolean(item.includeInMonthly));
+    setFormPresetId(item.presetId);
     setIsModalOpen(true);
   };
 
@@ -121,7 +163,12 @@ export function SavingsTab({
     const currentVal = parseFloat(formCurrentAmount) || 0;
     const targetVal = formTargetAmount ? parseFloat(formTargetAmount) : undefined;
     const monthlyVal = formMonthlyContribution ? parseFloat(formMonthlyContribution) : undefined;
-    const yearlyVal = formYearlyTarget ? parseFloat(formYearlyTarget) : (monthlyVal ? monthlyVal * 12 : undefined);
+    const yearlyVal = formYearlyTarget ? parseFloat(formYearlyTarget) : undefined;
+    const extra = {
+      targetDate: formTargetDate || undefined,
+      includeInMonthly: formIncludeInMonthly,
+      presetId: formPresetId,
+    };
 
     if (editingItem) {
       onUpdateSavings(editingItem.id, {
@@ -135,6 +182,7 @@ export function SavingsTab({
         institutionOrAccount: formInstitution.trim() || undefined,
         note: formNote.trim() || undefined,
         lastUpdated: new Date().toISOString().slice(0, 10),
+        ...extra,
       });
     } else {
       onAddSavings({
@@ -145,9 +193,10 @@ export function SavingsTab({
         targetAmount: targetVal,
         monthlyContribution: monthlyVal,
         yearlyTarget: yearlyVal,
-        currentMonthSaved: monthlyVal || 0,
+        currentMonthSaved: 0,
         institutionOrAccount: formInstitution.trim() || undefined,
         note: formNote.trim() || undefined,
+        ...extra,
       });
     }
 
@@ -198,17 +247,45 @@ export function SavingsTab({
             Sporenie a ciele
           </h2>
           <p className="text-sm text-neutral-400 mt-0.5">
-            Plánovanie mesačných a ročných cieľov, núdzovej rezervy a investícií
+            Ciele so značkou „V mesačných nákladoch“ sa pripočítajú k prevodu na spoločný účet v Prehľade
+            {monthlyIncluded > 0 && (
+              <>
+                {' '}– spolu <span className="text-sky-300 font-mono">{formatCurrency(monthlyIncluded)}</span> / mesiac
+              </>
+            )}
+            .
           </p>
         </div>
         <button
-          onClick={openAddModal}
+          onClick={() => openAddModal()}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-medium rounded-lg text-sm transition-colors shadow-sm active:scale-95"
         >
           <Plus className="w-4 h-4" />
           Pridať cieľ a sporenie
         </button>
       </div>
+
+      {missingPresets.length > 0 && (
+        <div className="bg-neutral-900 border border-sky-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="text-sm text-neutral-300 flex-1">
+            <span className="font-medium text-white">Doplň odporúčané ciele</span>
+            <span className="text-neutral-400"> – mesačná suma sa z nich vypočíta automaticky.</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {missingPresets.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => openAddModal(p)}
+                title={p.hint}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-500/30 text-xs font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* KPI Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -278,7 +355,7 @@ export function SavingsTab({
       <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-neutral-400 font-medium mr-1">Kategória:</span>
-          {(['all', 'Rezerva', 'Investície', 'Dôchodok', 'Ciele', 'Iné'] as const).map(cat => {
+          {(['all', 'Rezerva', 'Investície', 'Dôchodok', 'Ciele', 'Poistenie', 'Iné'] as const).map(cat => {
             const isSelected = selectedCategory === cat;
             return (
               <button
@@ -320,7 +397,7 @@ export function SavingsTab({
             Zatiaľ nemáte evidované žiadne sporenie alebo investície podľa zvolených filtrov.
           </p>
           <button
-            onClick={openAddModal}
+            onClick={() => openAddModal()}
             className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 rounded-lg text-sm font-medium"
           >
             Pridať prvý cieľ alebo sporenie
@@ -360,6 +437,24 @@ export function SavingsTab({
 
                   {/* Title & Institution */}
                   <h3 className="text-base font-semibold text-white leading-snug">{item.name}</h3>
+                  {(() => {
+                    const m = goalMonthlyAmount(item);
+                    return (
+                      <button
+                        onClick={() => onUpdateSavings(item.id, { includeInMonthly: !item.includeInMonthly })}
+                        title="Kliknutím zapneš / vypneš započítanie do mesačných nákladov spoločného účtu"
+                        className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] border transition ${
+                          item.includeInMonthly
+                            ? 'bg-sky-500/15 text-sky-200 border-sky-500/40'
+                            : 'bg-neutral-950 text-neutral-500 border-neutral-800 hover:text-neutral-300'
+                        }`}
+                      >
+                        {item.includeInMonthly ? <CheckCircle2 className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                        {item.includeInMonthly ? 'V mesačných nákladoch' : 'Nezapočítané do mesačných nákladov'}
+                        {m.amount > 0 && <span className="font-mono">• {formatCurrency(m.amount)}/mes</span>}
+                      </button>
+                    );
+                  })()}
                   {item.institutionOrAccount && (
                     <div className="text-xs text-neutral-400 mt-0.5 flex items-center gap-1">
                       <Landmark className="w-3 h-3 text-neutral-500" />
@@ -602,6 +697,7 @@ export function SavingsTab({
                     <option value="Investície">Investície • ETF a akcie</option>
                     <option value="Dôchodok">Dôchodok • 2. a 3. pilier</option>
                     <option value="Ciele">Ciele • dovolenka, auto</option>
+                    <option value="Poistenie">Poistenie • životné, nehnuteľnosť</option>
                     <option value="Iné">Iné</option>
                   </select>
                 </div>
@@ -639,7 +735,7 @@ export function SavingsTab({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    Aktuálny zostatok v € *
+                    {isInsurance ? 'Už odložené v €' : 'Aktuálny zostatok v € *'}
                   </label>
                   <input
                     type="number"
@@ -677,20 +773,15 @@ export function SavingsTab({
                     step="0.01"
                     placeholder="napr. 50"
                     value={formMonthlyContribution}
-                    onChange={e => {
-                      setFormMonthlyContribution(e.target.value);
-                      if (e.target.value && !formYearlyTarget) {
-                        setFormYearlyTarget((parseFloat(e.target.value) * 12).toString());
-                      }
-                    }}
+                    onChange={e => setFormMonthlyContribution(e.target.value)}
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white font-semibold text-emerald-400 focus:outline-none focus:border-neutral-600"
                   />
-                  <span className="text-[10px] text-neutral-500 block mt-1">napr. 50 € na dovolenku</span>
+                  <span className="text-[10px] text-neutral-500 block mt-1">nechaj prázdne – dopočíta sa</span>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    Ročný cieľ v € / rok
+                    {isInsurance ? 'Ročné poistné v €' : 'Ročný cieľ v € / rok'}
                   </label>
                   <input
                     type="number"
@@ -700,7 +791,41 @@ export function SavingsTab({
                     onChange={e => setFormYearlyTarget(e.target.value)}
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white font-semibold text-lime-400 focus:outline-none focus:border-neutral-600"
                   />
-                  <span className="text-[10px] text-neutral-500 block mt-1">12 mesiacov plán</span>
+                  <span className="text-[10px] text-neutral-500 block mt-1">{isInsurance ? 'odkladá sa 1/12 mesačne' : 'mesačne sa odloží 1/12'}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">
+                  Termín celkového cieľa (voliteľné)
+                </label>
+                <input
+                  type="month"
+                  value={formTargetDate}
+                  onChange={e => setFormTargetDate(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-neutral-600 [color-scheme:dark]"
+                />
+                <span className="text-[10px] text-neutral-500 block mt-1">s celkovým cieľom: (cieľ − nasporené) ÷ počet mesiacov do termínu</span>
+              </div>
+
+              <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2">
+                <label className="flex items-start gap-2 text-sm text-neutral-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formIncludeInMonthly}
+                    onChange={e => setFormIncludeInMonthly(e.target.checked)}
+                    className="mt-1 accent-sky-500"
+                  />
+                  <span>
+                    Započítať do mesačných nákladov
+                    <span className="block text-[11px] text-neutral-400">pripočíta sa k prevodu na spoločný účet podľa pomeru výplat</span>
+                  </span>
+                </label>
+                <div className="text-xs text-neutral-400">
+                  Mesačne:{' '}
+                  <span className="font-mono font-semibold text-sky-200">{formatCurrency(formPreview.amount)}</span>
+                  {formPreview.source !== 'none' && <span className="text-neutral-500"> ({SOURCE_LABELS[formPreview.source]})</span>}
+                  {formPreview.source === 'none' && <span className="text-neutral-500"> – zadaj mesačnú alebo ročnú sumu, prípadne cieľ s termínom</span>}
                 </div>
               </div>
 

@@ -205,6 +205,20 @@ function sendError(res: Response, err: any) {
 // Jednoduchý zámok, aby súbežné synchronizácie neprekročili limity Trading 212
 const inFlight = new Map<string, Promise<unknown>>();
 
+/** Synchronizácia jedného pripojenia so zámkom (použije ju aj serverová synchronizácia) */
+export async function syncTrading212(connectionId: string, since?: string) {
+  const conn = getConnections().find((c) => c.id === connectionId);
+  if (!conn) throw new Trading212Error(404, 'Toto pripojenie Trading 212 nie je nastavené v .env na serveri.');
+  const from = since && /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : isoDateDaysAgo(365);
+  const previous = inFlight.get(conn.id);
+  if (previous) await previous.catch(() => undefined);
+  const job = syncConnection(conn, from);
+  inFlight.set(conn.id, job);
+  return job.finally(() => {
+    if (inFlight.get(conn.id) === job) inFlight.delete(conn.id);
+  });
+}
+
 export function registerTrading212Routes(app: Express) {
   app.get('/api/trading212/status', (_req, res) => {
     res.json({ connections: getConnections().map((c) => ({ id: c.id, env: c.env })) });

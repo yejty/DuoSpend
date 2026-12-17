@@ -16,7 +16,7 @@ import type { Express, Request, Response } from 'express';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), '.data'));
 const STATE_FILE = path.join(DATA_DIR, 'app-state.json');
 
-export const DATA_KEYS = ['partners', 'accounts', 'transactions', 'monthlyIncomes', 'savings'] as const;
+export const DATA_KEYS = ['partners', 'accounts', 'transactions', 'monthlyIncomes', 'savings', 'rules'] as const;
 type DataKey = (typeof DATA_KEYS)[number];
 
 interface Entry {
@@ -60,6 +60,18 @@ function snapshot() {
     if (e) data[k] = { value: e.value, rev: e.rev };
   }
   return { initialized: Object.keys(state.entries).length > 0, data };
+}
+
+/** Prečítanie kľúča na serveri (napr. nočná synchronizácia banky) */
+export function readKey<T = unknown>(key: DataKey): T[] {
+  return (state.entries[key]?.value ?? []) as T[];
+}
+
+/** Zápis kľúča zo servera – zvýši revíziu, takže klienti si zmenu stiahnu pri najbližšom dotaze */
+export function writeKey(key: DataKey, value: unknown[]) {
+  const rev = (state.entries[key]?.rev ?? 0) + 1;
+  state.entries[key] = { value, rev, updatedAt: new Date().toISOString() };
+  persist();
 }
 
 export function registerDataRoutes(app: Express) {

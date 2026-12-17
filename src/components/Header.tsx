@@ -8,8 +8,10 @@ import {
   ShieldCheck,
   Sparkles,
   PenLine,
+  RefreshCw,
 } from 'lucide-react';
 import { PartnerProfile } from '../types';
+import { formatSyncTime, SyncRunStatus } from '../utils/banking';
 
 export type TabId = 'overview' | 'accounts' | 'analytics' | 'trends' | 'transactions' | 'savings';
 
@@ -27,6 +29,10 @@ interface HeaderProps {
   onOpenWarrantyModal: () => void;
   warrantiesCount?: number;
   aiEnabled: boolean;
+  canSync?: boolean;
+  syncRunning?: boolean;
+  lastSync?: SyncRunStatus | null;
+  onSync?: () => void;
 }
 
 const TABS: { id: TabId; label: string }[] = [
@@ -51,6 +57,10 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWarrantyModal,
   warrantiesCount = 0,
   aiEnabled,
+  canSync = false,
+  syncRunning = false,
+  lastSync,
+  onSync,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -115,6 +125,25 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
+            {canSync && onSync && (
+              <button
+                onClick={onSync}
+                disabled={syncRunning}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm text-neutral-300 hover:text-white hover:bg-neutral-800 transition disabled:opacity-70"
+                title={[
+                  'Načítať nové pohyby zo všetkých pripojených bánk',
+                  lastSync?.lastRunAt && `Naposledy: ${formatSyncTime(lastSync.lastRunAt)}${lastSync.lastReason === 'manual' ? '' : ' (automaticky)'}`,
+                  lastSync?.schedule && `Automaticky: ${lastSync.schedule}`,
+                  lastSync?.errors.length ? `Chyby: ${lastSync.errors.join(' • ')}` : undefined,
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
+              >
+                <RefreshCw className={`w-4 h-4 ${syncRunning ? 'animate-spin' : ''}`} />
+                <span className="hidden lg:inline">{syncRunning ? 'Synchronizujem…' : 'Synchronizovať'}</span>
+                {lastSync?.errors.length ? <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-label="Posledná synchronizácia mala chyby" /> : null}
+              </button>
+            )}
             {aiEnabled && (
             <button
               onClick={onOpenChatModal}

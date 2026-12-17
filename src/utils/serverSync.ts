@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * - Každých 15 s a pri návrate do okna si stiahne novšie dáta.
  */
 
-export const SYNC_KEYS = ['partners', 'accounts', 'transactions', 'monthlyIncomes', 'savings'] as const;
+export const SYNC_KEYS = ['partners', 'accounts', 'transactions', 'monthlyIncomes', 'savings', 'rules'] as const;
 export type SyncKey = (typeof SYNC_KEYS)[number];
 export type SyncStatus = 'loading' | 'ready' | 'error';
 
@@ -132,28 +132,30 @@ export function useServerSync(bindings: Record<SyncKey, SyncBinding>, onConflict
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, ...valuesKey]);
 
-  // Sťahovanie zmien z iných zariadení
+  // Sťahovanie zmien z iných zariadení (a zo serverovej synchronizácie bánk)
+  const refresh = useCallback(async (force = false) => {
+    if (statusRef.current !== 'ready' || (!force && document.visibilityState === 'hidden')) return;
+    try {
+      const res = await fetch('/api/data', { cache: 'no-store' });
+      if (!res.ok) return;
+      const snap: ServerSnapshot = await res.json();
+      for (const k of SYNC_KEYS) {
+        const entry = snap.data[k];
+        if (!entry || entry.rev <= (revs.current[k] ?? 0)) continue;
+        // Neuložené lokálne zmeny necháme – pri ukladaní dostanú 409 a prevezmú serverovú verziu
+        if (inflight.current.has(k) || isDirty(k)) continue;
+        adopt(k, entry.value, entry.rev);
+      }
+    } catch {
+      /* server dočasne nedostupný – skúsime nabudúce */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (status !== 'ready') return;
-    const refresh = async () => {
-      if (statusRef.current !== 'ready' || document.visibilityState === 'hidden') return;
-      try {
-        const res = await fetch('/api/data', { cache: 'no-store' });
-        if (!res.ok) return;
-        const snap: ServerSnapshot = await res.json();
-        for (const k of SYNC_KEYS) {
-          const entry = snap.data[k];
-          if (!entry || entry.rev <= (revs.current[k] ?? 0)) continue;
-          // Neuložené lokálne zmeny necháme – pri ukladaní dostanú 409 a prevezmú serverovú verziu
-          if (inflight.current.has(k) || isDirty(k)) continue;
-          adopt(k, entry.value, entry.rev);
-        }
-      } catch {
-        /* server dočasne nedostupný – skúsime nabudúce */
-      }
-    };
     const onVisible = () => void refresh();
-    const id = setInterval(refresh, POLL_MS);
+    const id = setInterval(() => void refresh(), POLL_MS);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
     return () => {
@@ -164,5 +166,5 @@ export function useServerSync(bindings: Record<SyncKey, SyncBinding>, onConflict
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
-  return { status, saveError, reload: load };
+  return { status, saveError, reload: load, refresh: () => refresh(true) };
 }

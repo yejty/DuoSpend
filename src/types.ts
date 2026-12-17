@@ -55,6 +55,43 @@ export type Category =
   | 'Príjem a mzda'
   | 'Iné';
 
+export const ALL_CATEGORIES: Category[] = [
+  'Potraviny a domácnosť',
+  'Bývanie a nájom',
+  'Energie a účty',
+  'Reštaurácie a kaviarne',
+  'Doprava a pohonné hmoty',
+  'Nákupy a osobná radosť',
+  'Zdravie a šport',
+  'Zdravie a lekáreň',
+  'Zábava a predplatné',
+  'Cestovanie a dovolenka',
+  'Deti a domáci miláčikovia',
+  'Príjem a mzda',
+  'Iné',
+];
+
+/** Druh príjmu: do pomeru príspevkov sa ráta iba výplata a stravný príspevok */
+export type IncomeTag = 'salary' | 'meal' | 'none';
+
+/** Podrobnosti pohybu z banky (Enable Banking) */
+export interface TransactionDetails {
+  counterpartyName?: string;
+  counterpartyIban?: string;
+  /** IBAN vlastného účtu, z ktorého/na ktorý pohyb išiel (ak ho banka posiela) */
+  ownIban?: string;
+  remittance?: string;
+  bankTxCode?: string;
+  merchantCategoryCode?: string;
+  bookingDate?: string;
+  valueDate?: string;
+  transactionDate?: string;
+  reference?: string;
+  balanceAfter?: number;
+  originalAmount?: string;
+  bankNote?: string;
+}
+
 export interface WarrantyInfo {
   isWarranty: boolean;
   productName: string;
@@ -82,6 +119,38 @@ export interface Transaction {
   warranty?: WarrantyInfo;
   /** ID pohybu z banky (Enable Banking) – na odstránenie duplicít pri synchronizácii */
   externalId?: string;
+  /** Výplata / stravný príspevok / iný príjem – nastavené ručne alebo pravidlom */
+  incomeTag?: IncomeTag;
+  /** Ručné označenie: true = prevod medzi vlastnými účtami, false = určite nie je */
+  internalTransfer?: boolean;
+  details?: TransactionDetails;
+}
+
+/** Pohyb tak, ako ho vráti server z banky (Enable Banking / Trading 212) */
+export interface BankTx {
+  externalId: string;
+  date: string;
+  description: string;
+  amount: number;
+  type: 'expense' | 'income';
+  category: string;
+  note?: string;
+  paymentMethod?: 'card' | 'transfer';
+  details?: TransactionDetails;
+}
+
+/** Pravidlo, ktoré si apka zapamätá po jednorazovom označení platby */
+export interface TransactionRule {
+  id: string;
+  /** Kľúč protistrany: 'iban:SK…' alebo 'desc:nazov' */
+  matchKey: string;
+  /** Čitateľný popis pre používateľa */
+  label: string;
+  direction: 'income' | 'expense';
+  incomeTag?: IncomeTag;
+  category?: Category;
+  internalTransfer?: boolean;
+  createdAt: string;
 }
 
 export interface MonthlyIncomeRecord {
@@ -125,7 +194,7 @@ export interface ReceiptAnalysisResult {
   productName?: string;
 }
 
-export type SavingsCategory = 'Rezerva' | 'Investície' | 'Dôchodok' | 'Ciele' | 'Iné';
+export type SavingsCategory = 'Rezerva' | 'Investície' | 'Dôchodok' | 'Ciele' | 'Poistenie' | 'Iné';
 
 export interface SavingsItem {
   id: string;
@@ -140,5 +209,11 @@ export interface SavingsItem {
   institutionOrAccount?: string;
   note?: string;
   lastUpdated: string;
+  /** Dokedy chceme mať cieľovú sumu (YYYY-MM) – z nej sa dopočíta mesačná suma */
+  targetDate?: string;
+  /** Zarátať mesačnú sumu do nákladov spoločného účtu (prevod podľa pomeru) */
+  includeInMonthly?: boolean;
+  /** Odporúčaný cieľ (životné poistenie, poistenie nehnuteľnosti, dovolenka) */
+  presetId?: 'life-insurance' | 'property-insurance' | 'vacation';
 }
 

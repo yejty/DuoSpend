@@ -8,6 +8,7 @@ import { registerEnableBankingRoutes } from './server/enableBanking';
 import { registerDataRoutes } from './server/dataStore';
 import { registerTrading212Routes } from './server/trading212';
 import { hostGuard } from './server/hostGuard';
+import { registerSyncRoutes, startSyncScheduler } from './server/bankSync';
 
 dotenv.config();
 
@@ -57,6 +58,9 @@ registerEnableBankingRoutes(app);
 
 // Trading 212 (investičný účet) – iba čítanie cez oficiálne Public API
 registerTrading212Routes(app);
+
+// Synchronizácia bánk na serveri – tlačidlo v apke a automaticky raz denne
+registerSyncRoutes(app);
 
 // Spoločné dáta páru uložené na serveri
 registerDataRoutes(app);
@@ -362,6 +366,7 @@ async function startServer() {
 
   app.listen(PORT, HOST, () => {
     console.log(`DuoSpend Server beží na http://${HOST}:${PORT} (${process.env.NODE_ENV || 'vývoj'})`);
+    startSyncScheduler();
   });
 }
 

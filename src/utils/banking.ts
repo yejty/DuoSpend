@@ -1,14 +1,6 @@
-import { AccountType, OwnerId } from '../types';
+import { AccountType, BankTx, OwnerId } from '../types';
 
-export interface BankTx {
-  externalId: string;
-  date: string;
-  description: string;
-  amount: number;
-  type: 'expense' | 'income';
-  category: string;
-  note?: string;
-}
+export type { BankTx };
 
 export interface Aspsp {
   name: string;
@@ -89,6 +81,22 @@ export const trading212Api = {
       method: 'POST',
       body: JSON.stringify({ since }),
     }),
+};
+
+export interface SyncRunStatus {
+  running: boolean;
+  lastRunAt?: string;
+  lastReason?: 'manual' | 'nightly' | 'catch-up';
+  added: number;
+  errors: string[];
+  nextRunAt?: string;
+  schedule?: string;
+}
+
+export const serverSyncApi = {
+  status: () => request<SyncRunStatus>('/api/sync/status'),
+  run: (accountId?: string) =>
+    request<SyncRunStatus>('/api/sync/run', { method: 'POST', body: JSON.stringify({ accountId }) }),
 };
 
 export function formatSyncTime(iso?: string): string {

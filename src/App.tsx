@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
-import { BankAccount, Category, MonthlyIncomeRecord, OwnerId, PartnerProfile, SavingsItem, Transaction } from './types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { BankAccount, Category, IncomeTag, MonthlyIncomeRecord, OwnerId, PartnerProfile, SavingsItem, Transaction, TransactionRule } from './types';
 import { Header, TabId } from './components/Header';
 import { OverviewTab } from './components/OverviewTab';
 import { AccountsTab } from './components/AccountsTab';
@@ -20,8 +20,10 @@ import { AdvisorChatDrawer } from './components/AdvisorChatDrawer';
 import { CoupleSettingsModal } from './components/CoupleSettingsModal';
 import { EnableBankingModal } from './components/EnableBankingModal';
 import { WarrantyArchiveModal } from './components/WarrantyArchiveModal';
-import { bankingApi, BankImportResult, BankTx, maskIban, trading212Api, Trading212SyncResult } from './utils/banking';
+import { bankingApi, BankImportResult, BankTx, maskIban, serverSyncApi, SyncRunStatus, trading212Api, Trading212SyncResult } from './utils/banking';
+import { mergeBankTransactions as mergeBankTxs } from './utils/bankMerge';
 import { useServerSync } from './utils/serverSync';
+import { applyRules, detectInternalTransfers, ruleMatches, txMatchKey, txMatchLabel } from './utils/transactionRules';
 
 const STORAGE_KEY_AI_ENABLED = 'duospend_ai_enabled';
 
@@ -99,6 +101,7 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [monthlyIncomes, setMonthlyIncomes] = useState<MonthlyIncomeRecord[]>([]);
   const [savings, setSavings] = useState<SavingsItem[]>([]);
+  const [rules, setRules] = useState<TransactionRule[]>([]);
 
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const sync = useServerSync(
@@ -108,6 +111,7 @@ export default function App() {
       transactions: { value: transactions, set: setTransactions },
       monthlyIncomes: { value: monthlyIncomes, set: setMonthlyIncomes },
       savings: { value: savings, set: setSavings },
+      rules: { value: rules, set: setRules },
     },
     setSyncNotice
   );
@@ -189,6 +193,40 @@ export default function App() {
     );
   };
 
+  const updateTransaction = (txId: string, updates: Partial<Transaction>) => {
+    setTransactions((prev) => prev.map((tx) => (tx.id === txId ? { ...tx, ...updates } : tx)));
+  };
+
+  /**
+   * Zmena kategórie / druhu príjmu / interného prevodu.
+   * S `remember` si apka vytvorí pravidlo a použije ho na všetky doterajšie aj budúce platby
+   * od tej istej protistrany.
+   */
+  const handleClassifyTransaction = (
+    txId: string,
+    updates: { category?: Category; incomeTag?: IncomeTag; internalTransfer?: boolean },
+    remember: boolean
+  ) => {
+    const tx = transactions.find((t) => t.id === txId);
+    if (!tx) return;
+    if (!remember) {
+      updateTransaction(txId, updates);
+      return;
+    }
+    const matchKey = txMatchKey(tx);
+    const existing = rules.find((r) => r.matchKey === matchKey && r.direction === tx.type);
+    const rule: TransactionRule = {
+      ...(existing || { id: 'rule-' + Date.now(), matchKey, label: txMatchLabel(tx), direction: tx.type, createdAt: new Date().toISOString() }),
+      ...updates,
+    };
+    setRules((prev) => (existing ? prev.map((r) => (r.id === existing.id ? rule : r)) : [...prev, rule]));
+    setTransactions((prev) => prev.map((t) => (t.id === txId ? { ...t, ...updates } : ruleMatches(rule, t) ? applyRules(t, [rule]) : t)));
+  };
+
+  const handleDeleteRule = (ruleId: string) => {
+    setRules((prev) => prev.filter((r) => r.id !== ruleId));
+  };
+
   const handleDeleteTransaction = (txId: string) => {
     setTransactions((prev) => prev.filter((t) => t.id !== txId));
   };
@@ -251,27 +289,10 @@ export default function App() {
 
   // Enable Banking – skutočné PSD2 pripojenie (iba čítanie)
   const mergeBankTransactions = (accountId: string, ownerId: OwnerId, isSharedAccount: boolean, bankTxs: BankTx[]) => {
-    setTransactions((prev) => {
-      const known = new Set(prev.filter((t) => t.accountId === accountId && t.externalId).map((t) => t.externalId));
-      const stamp = Date.now();
-      const fresh: Transaction[] = bankTxs
-        .filter((t) => !known.has(t.externalId))
-        .map((t, idx) => ({
-          id: `tx-eb-${stamp}-${idx}`,
-          accountId,
-          date: t.date,
-          description: t.description,
-          amount: t.amount,
-          type: t.type,
-          category: t.category as Category,
-          isShared: t.type === 'expense' && isSharedAccount,
-          paidByOwnerId: ownerId,
-          paymentMethod: 'transfer' as const,
-          note: t.note,
-          externalId: t.externalId,
-        }));
-      return fresh.length ? [...fresh, ...prev] : prev;
-    });
+    setTransactions(
+      (prev) =>
+        mergeBankTxs(prev, { id: accountId, ownerId, accountType: isSharedAccount ? 'shared' : 'private' }, bankTxs, rules).transactions
+    );
   };
 
   const applyTrading212Result = (r: Trading212SyncResult) => ({
@@ -283,45 +304,47 @@ export default function App() {
     lastSyncedAt: r.syncedAt,
   });
 
-  const handleSyncAccount = async (accountId: string) => {
-    const acc = accounts.find((a) => a.id === accountId);
-    if (acc?.trading212Connection) {
-      const from = acc.lastSyncedAt
-        ? new Date(new Date(acc.lastSyncedAt).getTime() - 5 * 86400000).toISOString().slice(0, 10)
-        : undefined;
-      const result = await trading212Api.sync(acc.trading212Connection, from);
-      setAccounts((prev) => prev.map((a) => (a.id === accountId ? { ...a, ...applyTrading212Result(result) } : a)));
-      mergeBankTransactions(acc.id, acc.ownerId, acc.accountType === 'shared', result.transactions);
-      return;
+  // Synchronizácia beží na serveri (rovnako ako nočná) – potom si hneď stiahneme výsledok
+  const [syncRunning, setSyncRunning] = useState(false);
+  const [lastSync, setLastSync] = useState<SyncRunStatus | null>(null);
+  const runServerSync = async (accountId?: string) => {
+    setSyncRunning(true);
+    try {
+      const result = await serverSyncApi.run(accountId);
+      setLastSync(result);
+      await sync.refresh();
+      return result;
+    } finally {
+      setSyncRunning(false);
     }
-    if (!acc?.enableBankingUid) throw new Error('Tento účet nie je prepojený s bankou.');
-    // Načítaj s malým prekryvom, duplicity odfiltruje externalId
-    const from = acc.lastSyncedAt
-      ? new Date(new Date(acc.lastSyncedAt).getTime() - 5 * 86400000).toISOString().slice(0, 10)
-      : undefined;
-    const result = await bankingApi.syncAccount(acc.enableBankingUid, from);
-    setAccounts((prev) =>
-      prev.map((a) =>
-        a.id === accountId
-          ? { ...a, balance: result.balance ?? a.balance, lastSyncedAt: result.syncedAt, enableBankingConnected: true }
-          : a
-      )
-    );
-    mergeBankTransactions(acc.id, acc.ownerId, acc.accountType === 'shared', result.transactions);
+  };
+
+  const handleSyncAccount = async (accountId: string) => {
+    const result = await runServerSync(accountId);
+    if (result.errors.length) throw new Error(result.errors.join(' • '));
   };
 
   const handleSyncAllAccounts = async () => {
-    const connected = accounts.filter((a) => a.enableBankingUid || a.trading212Connection);
-    const errors: string[] = [];
-    for (const acc of connected) {
-      try {
-        await handleSyncAccount(acc.id);
-      } catch (e: any) {
-        errors.push(`${acc.name}: ${e?.message || 'chyba'}`);
-      }
-    }
-    if (errors.length) throw new Error(errors.join(' • '));
+    const result = await runServerSync();
+    if (result.errors.length) throw new Error(result.errors.join(' • '));
   };
+
+  const handleSyncButton = async () => {
+    try {
+      const result = await runServerSync();
+      const n = result.added;
+      const addedText = n === 0 ? 'žiadne nové pohyby' : `${n} ${n === 1 ? 'nový pohyb' : n < 5 ? 'nové pohyby' : 'nových pohybov'}`;
+      setSyncNotice(
+        result.errors.length ? `Synchronizované s chybami (${addedText}): ${result.errors.join(' • ')}` : `Synchronizované – ${addedText}.`
+      );
+    } catch (e: any) {
+      setSyncNotice(`Synchronizácia zlyhala: ${e?.message || 'chyba'}`);
+    }
+  };
+
+  useEffect(() => {
+    if (sync.status === 'ready') serverSyncApi.status().then(setLastSync).catch(() => undefined);
+  }, [sync.status]);
 
   // Trading 212 – prvé pripojenie investičného účtu (kľúče sú v .env na serveri)
   const handleConnectTrading212 = async (connectionId: string, ownerId: OwnerId) => {
@@ -434,6 +457,10 @@ export default function App() {
 
   const warrantiesCount = transactions.filter((t) => t.warranty?.isWarranty).length;
 
+  // Prevody medzi vlastnými účtami nie sú výdavky ani príjmy – analýzy ich nevidia
+  const internalIds = useMemo(() => detectInternalTransfers(transactions, accounts), [transactions, accounts]);
+  const realTransactions = useMemo(() => transactions.filter((t) => !internalIds.has(t.id)), [transactions, internalIds]);
+
   if (sync.status !== 'ready') {
     return (
       <div className="min-h-screen bg-neutral-950 text-neutral-300 flex items-center justify-center p-6 font-sans">
@@ -471,6 +498,10 @@ export default function App() {
         onOpenWarrantyModal={() => setIsWarrantyModalOpen(true)}
         warrantiesCount={warrantiesCount}
         aiEnabled={aiEnabled}
+        canSync={accounts.some((a) => a.enableBankingUid || a.trading212Connection)}
+        syncRunning={syncRunning}
+        lastSync={lastSync}
+        onSync={handleSyncButton}
       />
 
       {/* Main View */}
@@ -512,15 +543,13 @@ export default function App() {
         {activeTab === 'overview' && (
           <OverviewTab
             transactions={transactions}
+            internalIds={internalIds}
             accounts={accounts}
             partners={partners}
             monthlyIncomes={monthlyIncomes}
-            onOpenPdfModal={() => setIsPdfModalOpen(true)}
-            onOpenManualModal={() => setIsManualModalOpen(true)}
+            savings={savings}
             onOpenIncomeModal={() => setIsIncomeModalOpen(true)}
-            onSelectAccountTab={() => setActiveTab('accounts')}
-            onSelectAnalyticsTab={() => setActiveTab('analytics')}
-            onToggleShared={handleToggleTransactionShared}
+            onNavigateTab={setActiveTab}
           />
         )}
 
@@ -540,7 +569,7 @@ export default function App() {
 
         {activeTab === 'analytics' && (
           <AnalyticsTab
-            transactions={transactions}
+            transactions={realTransactions}
             accounts={accounts}
             partners={partners}
             monthlyIncomes={monthlyIncomes}
@@ -551,7 +580,7 @@ export default function App() {
 
         {activeTab === 'trends' && (
           <TrendsTab
-            transactions={transactions}
+            transactions={realTransactions}
             accounts={accounts}
             partners={partners}
             monthlyIncomes={monthlyIncomes}
@@ -573,9 +602,13 @@ export default function App() {
         {activeTab === 'transactions' && (
           <TransactionsTab
             transactions={transactions}
+            internalIds={internalIds}
+            rules={rules}
             accounts={accounts}
             partners={partners}
             onToggleShared={handleToggleTransactionShared}
+            onClassify={handleClassifyTransaction}
+            onDeleteRule={handleDeleteRule}
             onDeleteTransaction={handleDeleteTransaction}
             onOpenManualModal={() => setIsManualModalOpen(true)}
           />
@@ -647,7 +680,7 @@ export default function App() {
       <AdvisorChatDrawer
         isOpen={aiEnabled && isChatDrawerOpen}
         onClose={() => setIsChatDrawerOpen(false)}
-        transactions={transactions}
+        transactions={realTransactions}
         accounts={accounts}
         partners={partners}
         monthlyIncomes={monthlyIncomes}

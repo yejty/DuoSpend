@@ -41,6 +41,12 @@ export const SAVINGS_CATEGORY_COLORS: Record<SavingsCategory, { hex: string; bgC
     textClass: 'text-lime-400',
     borderClass: 'border-lime-500/30',
   },
+  'Poistenie': {
+    hex: '#38bdf8', // Sky
+    bgClass: 'bg-sky-500/10',
+    textClass: 'text-sky-400',
+    borderClass: 'border-sky-500/30',
+  },
   'Iné': {
     hex: '#a1a1aa', // Zinc
     bgClass: 'bg-zinc-500/10',

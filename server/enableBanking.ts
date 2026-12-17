@@ -181,6 +181,18 @@ function mapTransaction(tx: any) {
     tx.transaction_id ||
     crypto.createHash('sha256').update(`${date}|${amount}|${tx.credit_debit_indicator}|${description}|${remittance}`).digest('hex').slice(0, 24);
 
+  const counterpartyAccount = isIncome ? tx.debtor_account : tx.creditor_account;
+  const ownAccount = isIncome ? tx.creditor_account : tx.debtor_account;
+  const btc = tx.bank_transaction_code;
+  const bankTxCode = [btc?.description, btc?.code, btc?.sub_code].filter(Boolean).join(' • ') || undefined;
+  const mcc = tx.merchant_category_code ? String(tx.merchant_category_code) : undefined;
+  const balanceAfter = parseFloat(tx.balance_after_transaction?.balance_amount?.amount);
+  const instructed = tx.exchange_rate?.instructed_amount;
+  const str = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+
+  // Platba kartou: banka pošle MCC obchodníka alebo kód transakcie s kartou
+  const isCard = Boolean(mcc) || /card|karta|kart|pos|atm|bankomat/i.test(`${bankTxCode || ''} ${remittance}`);
+
   return {
     externalId: String(externalId),
     date,
@@ -189,10 +201,26 @@ function mapTransaction(tx: any) {
     type: isIncome ? 'income' : 'expense',
     category: guessCategory(`${description} ${remittance}`, isIncome),
     note: remittance && remittance !== description ? remittance.slice(0, 200) : undefined,
+    paymentMethod: isCard ? 'card' : 'transfer',
+    details: {
+      counterpartyName: str(counterparty, 140),
+      counterpartyIban: str(counterpartyAccount?.iban, 40) || str(counterpartyAccount?.other?.identification, 40),
+      ownIban: str(ownAccount?.iban, 40),
+      remittance: str(remittance, 300),
+      bankTxCode: str(bankTxCode, 120),
+      merchantCategoryCode: mcc,
+      bookingDate: str(tx.booking_date, 10),
+      valueDate: str(tx.value_date, 10),
+      transactionDate: str(tx.transaction_date, 10),
+      reference: str(tx.reference_number, 80) || str(tx.entry_reference, 80),
+      balanceAfter: Number.isFinite(balanceAfter) ? balanceAfter : undefined,
+      originalAmount: instructed?.amount && instructed?.currency ? `${instructed.amount} ${instructed.currency}` : undefined,
+      bankNote: str(tx.note, 200),
+    },
   };
 }
 
-async function fetchAccountData(uid: string, dateFrom: string) {
+export async function fetchAccountData(uid: string, dateFrom: string) {
   const balancesRes = await ebFetch<{ balances: any[] }>('GET', `/accounts/${encodeURIComponent(uid)}/balances`);
   const transactions: any[] = [];
   let continuationKey: string | undefined;
@@ -215,6 +243,20 @@ async function fetchAccountData(uid: string, dateFrom: string) {
 
 function isoDateDaysAgo(days: number) {
   return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+}
+
+/** Je účet pripojený cez uloženú session na tomto serveri? */
+export function isKnownAccount(uid: string): boolean {
+  return Object.values(loadStore().sessions).some((s) => s.accounts.some((a) => a.uid === uid));
+}
+
+/** Zrozumiteľná chyba pre používateľa (vypršaný súhlas a pod.) */
+export function describeBankingError(err: any): string {
+  const status = err instanceof EnableBankingError ? err.status : 500;
+  if (status === 401 || status === 403 || /expired|revoked|invalid session/i.test(err?.message || '')) {
+    return 'Súhlas s bankou vypršal – pripojte banku znova.';
+  }
+  return err?.message || 'Chyba Enable Banking.';
 }
 
 function sendError(res: Response, err: any) {
