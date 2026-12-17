@@ -247,7 +247,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   <span className="font-medium text-zinc-100">{r.label}</span>
                   <span className="text-zinc-500"> ({r.direction === 'income' ? 'príjem' : 'výdavok'}) → </span>
                   {[
-                    r.incomeTag && INCOME_TAG_LABELS[r.incomeTag],
+                    r.incomeTag &&
+                      INCOME_TAG_LABELS[r.incomeTag] +
+                        (r.incomeAmount !== undefined ? ` (suma okolo ${Math.round(r.incomeAmount)} €)` : ''),
                     r.category,
                     r.internalTransfer === true && 'prevod medzi účtami',
                     r.internalTransfer === false && 'nie je prevod medzi účtami',

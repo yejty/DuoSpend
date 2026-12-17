@@ -148,6 +148,11 @@ export interface TransactionRule {
   label: string;
   direction: 'income' | 'expense';
   incomeTag?: IncomeTag;
+  /**
+   * Referenčná suma pravidla pre druh príjmu. Pravidlo platí iba pre platby s podobnou sumou
+   * (½× až 2×), takže výplata a stravné od toho istého zamestnávateľa majú každé svoje pravidlo.
+   */
+  incomeAmount?: number;
   category?: Category;
   internalTransfer?: boolean;
   createdAt: string;

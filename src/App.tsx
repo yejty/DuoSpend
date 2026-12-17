@@ -23,7 +23,7 @@ import { WarrantyArchiveModal } from './components/WarrantyArchiveModal';
 import { bankingApi, BankImportResult, BankTx, maskIban, serverSyncApi, SyncRunStatus, trading212Api, Trading212SyncResult } from './utils/banking';
 import { mergeBankTransactions as mergeBankTxs } from './utils/bankMerge';
 import { useServerSync } from './utils/serverSync';
-import { applyRules, detectInternalTransfers, ruleMatches, txMatchKey, txMatchLabel } from './utils/transactionRules';
+import { applyRules, detectInternalTransfers, rememberIncomeTag, ruleMatches, txMatchKey, txMatchLabel } from './utils/transactionRules';
 
 const STORAGE_KEY_AI_ENABLED = 'duospend_ai_enabled';
 
@@ -214,13 +214,28 @@ export default function App() {
       return;
     }
     const matchKey = txMatchKey(tx);
-    const existing = rules.find((r) => r.matchKey === matchKey && r.direction === tx.type);
-    const rule: TransactionRule = {
-      ...(existing || { id: 'rule-' + Date.now(), matchKey, label: txMatchLabel(tx), direction: tx.type, createdAt: new Date().toISOString() }),
-      ...updates,
-    };
-    setRules((prev) => (existing ? prev.map((r) => (r.id === existing.id ? rule : r)) : [...prev, rule]));
-    setTransactions((prev) => prev.map((t) => (t.id === txId ? { ...t, ...updates } : ruleMatches(rule, t) ? applyRules(t, [rule]) : t)));
+    const { incomeTag, ...rest } = updates;
+    let nextRules = rules;
+
+    // druh príjmu sa pamätá zvlášť podľa sumy, aby si výplata a stravné neprepisovali štítky
+    if (incomeTag !== undefined) nextRules = rememberIncomeTag(nextRules, tx, incomeTag, transactions);
+
+    if (Object.keys(rest).length > 0) {
+      const existing = nextRules.find((r) => r.matchKey === matchKey && r.direction === tx.type && r.incomeAmount === undefined);
+      const rule: TransactionRule = {
+        ...(existing || { id: 'rule-' + Date.now(), matchKey, label: txMatchLabel(tx), direction: tx.type, createdAt: new Date().toISOString() }),
+        ...rest,
+      };
+      nextRules = existing ? nextRules.map((r) => (r.id === existing.id ? rule : r)) : [...nextRules, rule];
+    }
+
+    const partyRules = nextRules.filter((r) => r.matchKey === matchKey && r.direction === tx.type);
+    setRules(nextRules);
+    setTransactions((prev) =>
+      prev.map((t) =>
+        t.id === txId ? { ...t, ...updates } : partyRules.some((r) => ruleMatches(r, t)) ? applyRules(t, partyRules) : t
+      )
+    );
   };
 
   const handleDeleteRule = (ruleId: string) => {

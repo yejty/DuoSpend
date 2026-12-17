@@ -22,18 +22,45 @@ export function txMatchLabel(tx: Transaction): string {
   return tx.details?.counterpartyName || tx.description;
 }
 
+/** Pravidlo pre druh príjmu platí pre sumy v rozsahu ½× až 2× referenčnej sumy */
+const INCOME_AMOUNT_FACTOR = 2;
+
+/** Ako veľmi sa suma platby líši od referenčnej sumy pravidla (0 = rovnaká) */
+export function incomeAmountDistance(refAmount: number, amount: number): number {
+  const a = Math.abs(amount);
+  const r = Math.abs(refAmount);
+  if (a <= 0 || r <= 0) return Infinity;
+  return Math.abs(Math.log(a / r));
+}
+
+export function isSimilarIncomeAmount(refAmount: number, amount: number): boolean {
+  return incomeAmountDistance(refAmount, amount) <= Math.log(INCOME_AMOUNT_FACTOR);
+}
+
 export function ruleMatches(rule: TransactionRule, tx: Transaction): boolean {
   if (rule.direction !== tx.type) return false;
+  if (rule.incomeAmount !== undefined && !isSimilarIncomeAmount(rule.incomeAmount, tx.amount)) return false;
   if (rule.matchKey === txMatchKey(tx)) return true;
   // pravidlo podľa názvu platí aj pre pohyby, kde banka neskôr pošle aj IBAN
   return rule.matchKey === `desc:${normText(tx.details?.counterpartyName || tx.description)}`;
 }
 
-/** Aplikuje pravidlá na transakciu (pri importe z banky a pri vytvorení pravidla) */
+/**
+ * Aplikuje pravidlá na transakciu (pri importe z banky a pri vytvorení pravidla).
+ * Pri pravidlách druhu príjmu so sumou vyhrá to, ktorého suma je platbe najbližšie –
+ * výplata (~1500 €) a stravné (~100 €) od jedného zamestnávateľa sa tak neprepíšu.
+ */
 export function applyRules(tx: Transaction, rules: TransactionRule[]): Transaction {
   let out = tx;
+  let bestIncome: TransactionRule | undefined;
   for (const rule of rules) {
     if (!ruleMatches(rule, out)) continue;
+    if (rule.incomeAmount !== undefined) {
+      if (!bestIncome || incomeAmountDistance(rule.incomeAmount, tx.amount) < incomeAmountDistance(bestIncome.incomeAmount!, tx.amount)) {
+        bestIncome = rule;
+      }
+      continue;
+    }
     out = {
       ...out,
       ...(rule.category ? { category: rule.category } : {}),
@@ -41,6 +68,87 @@ export function applyRules(tx: Transaction, rules: TransactionRule[]): Transacti
       ...(rule.internalTransfer !== undefined ? { internalTransfer: rule.internalTransfer } : {}),
     };
   }
+  if (bestIncome?.incomeTag) out = { ...out, incomeTag: bestIncome.incomeTag };
+  return out;
+}
+
+const median = (values: number[]) => {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
+/**
+ * Zapamätá druh príjmu pre protistranu a sumu podobnú `tx`.
+ * - pravidlá iného druhu s podobnou sumou nahradí (posledné rozhodnutie vyhráva),
+ * - pravidlá iného druhu s odlišnou sumou ponechá (výplata vs. stravné),
+ * - staré pravidlá bez sumy prevedie na pravidlá so sumou podľa doterajších platieb.
+ */
+export function rememberIncomeTag(
+  rules: TransactionRule[],
+  tx: Transaction,
+  incomeTag: IncomeTag,
+  transactions: Transaction[],
+  now = new Date()
+): TransactionRule[] {
+  const matchKey = txMatchKey(tx);
+  const sameParty = (r: TransactionRule) => r.matchKey === matchKey && r.direction === tx.type;
+  const stamp = now.getTime();
+  let seq = 0;
+  const out: TransactionRule[] = [];
+
+  for (const r of rules) {
+    if (!sameParty(r)) {
+      out.push(r);
+      continue;
+    }
+    if (r.incomeAmount !== undefined) {
+      // iný druh pri podobnej sume by sa bil s novým pravidlom → nahradí ho nové
+      if (r.incomeTag !== incomeTag && isSimilarIncomeAmount(r.incomeAmount, tx.amount)) continue;
+      if (r.incomeTag === incomeTag) continue; // nahradí ho nové pravidlo nižšie
+      out.push(r);
+      continue;
+    }
+    if (!r.incomeTag) {
+      out.push(r);
+      continue;
+    }
+    // staré pravidlo bez sumy: druh príjmu presunieme do pravidla so sumou
+    const { incomeTag: legacyTag, ...base } = r;
+    if (base.category || base.internalTransfer !== undefined) out.push(base);
+    if (legacyTag === incomeTag) continue;
+    const amounts = transactions
+      .filter(
+        (t) =>
+          t.id !== tx.id &&
+          t.type === tx.type &&
+          txMatchKey(t) === matchKey &&
+          t.incomeTag === legacyTag &&
+          !isSimilarIncomeAmount(tx.amount, t.amount)
+      )
+      .map((t) => t.amount);
+    if (amounts.length) {
+      out.push({
+        id: `rule-${stamp}-${seq++}`,
+        matchKey,
+        label: r.label,
+        direction: r.direction,
+        createdAt: r.createdAt,
+        incomeTag: legacyTag,
+        incomeAmount: median(amounts),
+      });
+    }
+  }
+
+  out.push({
+    id: `rule-${stamp}-${seq++}`,
+    matchKey,
+    label: txMatchLabel(tx),
+    direction: tx.type,
+    createdAt: now.toISOString(),
+    incomeTag,
+    incomeAmount: Math.abs(tx.amount),
+  });
   return out;
 }
 
