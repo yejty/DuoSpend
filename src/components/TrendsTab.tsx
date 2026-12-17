@@ -376,7 +376,7 @@ export const TrendsTab: React.FC<TrendsTabProps> = ({
                 <button
                   onClick={() => setSelectedIndividual('partner1')}
                   className={`flex-1 py-1.5 px-2 rounded text-xs transition ${
-                    selectedIndividual === 'partner1' ? 'bg-violet-500/20 text-violet-300 font-semibold' : 'text-neutral-400'
+                    selectedIndividual === 'partner1' ? 'bg-p1-500/20 text-p1-300 font-semibold' : 'text-neutral-400'
                   }`}
                 >
                   {p1.name}
@@ -384,7 +384,7 @@ export const TrendsTab: React.FC<TrendsTabProps> = ({
                 <button
                   onClick={() => setSelectedIndividual('partner2')}
                   className={`flex-1 py-1.5 px-2 rounded text-xs transition ${
-                    selectedIndividual === 'partner2' ? 'bg-amber-500/20 text-amber-300 font-semibold' : 'text-neutral-400'
+                    selectedIndividual === 'partner2' ? 'bg-p2-500/20 text-p2-300 font-semibold' : 'text-neutral-400'
                   }`}
                 >
                   {p2.name}

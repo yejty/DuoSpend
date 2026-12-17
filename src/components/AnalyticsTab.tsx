@@ -218,22 +218,22 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                   onClick={() => setSelectedIndividual('partner1')}
                   className={`px-2 py-0.5 rounded text-[11px] flex items-center gap-1 transition ${
                     selectedIndividual === 'partner1'
-                      ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40 font-semibold'
-                      : 'text-neutral-400 hover:text-violet-300'
+                      ? 'bg-p1-500/20 text-p1-300 border border-p1-500/40 font-semibold'
+                      : 'text-neutral-400 hover:text-p1-300'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-p1-400" />
                   <span>{p1.name}</span>
                 </button>
                 <button
                   onClick={() => setSelectedIndividual('partner2')}
                   className={`px-2 py-0.5 rounded text-[11px] flex items-center gap-1 transition ${
                     selectedIndividual === 'partner2'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold'
-                      : 'text-neutral-400 hover:text-amber-300'
+                      ? 'bg-p2-500/20 text-p2-300 border border-p2-500/40 font-semibold'
+                      : 'text-neutral-400 hover:text-p2-300'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-p2-400" />
                   <span>{p2.name}</span>
                 </button>
               </div>

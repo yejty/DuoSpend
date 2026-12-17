@@ -99,8 +99,8 @@ export const MonthlyIncomeModal: React.FC<MonthlyIncomeModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-violet-300 mb-1 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-violet-400" />
+                <label className="block text-[11px] font-medium text-p1-300 mb-1 flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-p1-400" />
                   <span>{p1.name} (€)</span>
                 </label>
                 <input
@@ -109,14 +109,14 @@ export const MonthlyIncomeModal: React.FC<MonthlyIncomeModalProps> = ({
                   min="0"
                   value={p1Income}
                   onChange={(e) => setP1Income(e.target.value)}
-                  className="w-full bg-zinc-900 border border-violet-500/40 rounded px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none"
+                  className="w-full bg-zinc-900 border border-p1-500/40 rounded px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-amber-300 mb-1 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <label className="block text-[11px] font-medium text-p2-300 mb-1 flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-p2-400" />
                   <span>{p2.name} (€)</span>
                 </label>
                 <input
@@ -125,7 +125,7 @@ export const MonthlyIncomeModal: React.FC<MonthlyIncomeModalProps> = ({
                   min="0"
                   value={p2Income}
                   onChange={(e) => setP2Income(e.target.value)}
-                  className="w-full bg-zinc-900 border border-amber-500/40 rounded px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none"
+                  className="w-full bg-zinc-900 border border-p2-500/40 rounded px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none"
                   required
                 />
               </div>
@@ -153,9 +153,9 @@ export const MonthlyIncomeModal: React.FC<MonthlyIncomeModalProps> = ({
               <div className="flex items-center gap-2">
                 <span className="text-zinc-400">Podiel na spoločné:</span>
                 <span className="font-mono">
-                  <span className="text-violet-400 font-semibold">{p1.name} {p1Ratio.toFixed(1)}%</span>
+                  <span className="text-p1-400 font-semibold">{p1.name} {p1Ratio.toFixed(1)}%</span>
                   <span className="text-zinc-500 mx-1.5">/</span>
-                  <span className="text-amber-400 font-semibold">{p2.name} {p2Ratio.toFixed(1)}%</span>
+                  <span className="text-p2-400 font-semibold">{p2.name} {p2Ratio.toFixed(1)}%</span>
                 </span>
               </div>
             </div>
@@ -197,9 +197,9 @@ export const MonthlyIncomeModal: React.FC<MonthlyIncomeModalProps> = ({
                           <div className="text-[11px] text-zinc-400">{rec.note}</div>
                         )}
                         <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-2 font-mono">
-                          <span className="text-violet-300">{p1.name}: {formatCurrency(rec.partner1Income)} ({recP1Ratio.toFixed(1)}%)</span>
+                          <span className="text-p1-300">{p1.name}: {formatCurrency(rec.partner1Income)} ({recP1Ratio.toFixed(1)}%)</span>
                           <span>•</span>
-                          <span className="text-amber-300">{p2.name}: {formatCurrency(rec.partner2Income)} ({recP2Ratio.toFixed(1)}%)</span>
+                          <span className="text-p2-300">{p2.name}: {formatCurrency(rec.partner2Income)} ({recP2Ratio.toFixed(1)}%)</span>
                         </div>
                       </div>
 
@@ -209,7 +209,7 @@ export const MonthlyIncomeModal: React.FC<MonthlyIncomeModalProps> = ({
                             {formatCurrency(recTotal)}
                           </div>
                           <span className="text-[10px] font-mono">
-                            <span className="text-violet-400">{recP1Ratio.toFixed(0)}%</span> / <span className="text-amber-400">{recP2Ratio.toFixed(0)}%</span>
+                            <span className="text-p1-400">{recP1Ratio.toFixed(0)}%</span> / <span className="text-p2-400">{recP2Ratio.toFixed(0)}%</span>
                           </span>
                         </div>
 

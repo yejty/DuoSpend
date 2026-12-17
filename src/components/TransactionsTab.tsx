@@ -6,6 +6,7 @@ import {
   Plus,
   Download,
   Trash2,
+  CalendarDays,
   ReceiptText,
   ChevronDown,
   ChevronRight,
@@ -15,8 +16,8 @@ import {
 } from 'lucide-react';
 import { ALL_CATEGORIES, BankAccount, Category, IncomeTag, PartnerProfile, Transaction, TransactionRule } from '../types';
 import { formatCurrency } from '../utils/calculations';
-import { getCategoryColor, getOwnerConfig } from '../utils/themeColors';
-import { effectiveIncomeTag, INCOME_TAG_LABELS, txMatchLabel } from '../utils/transactionRules';
+import { getCategoryColor, ownerBadgeStyle } from '../utils/themeColors';
+import { effectiveIncomeTag, formatMonthLabel, INCOME_TAG_LABELS, txMatchLabel } from '../utils/transactionRules';
 
 interface TransactionsTabProps {
   transactions: Transaction[];
@@ -36,6 +37,9 @@ interface TransactionsTabProps {
 }
 
 type TypeFilter = 'all' | 'expense' | 'income' | 'salary';
+
+// Export CSV je zatiaľ skrytý – kód ostáva, stačí prepnúť na true.
+const SHOW_CSV_EXPORT = false;
 
 const PAYMENT_LABELS: Record<NonNullable<Transaction['paymentMethod']>, string> = {
   card: 'Karta',
@@ -71,7 +75,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [selectedOwner, setSelectedOwner] = useState<string>('all');
   const [sharedFilter, setSharedFilter] = useState<'all' | 'shared' | 'private'>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [hideInternal, setHideInternal] = useState(true);
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [remember, setRemember] = useState(true);
   const [showRules, setShowRules] = useState(false);
@@ -79,11 +83,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const p1 = partners.find((p) => p.id === 'partner1') || partners[0];
   const p2 = partners.find((p) => p.id === 'partner2') || partners[1];
 
-  const internalCount = transactions.filter((t) => internalIds.has(t.id)).length;
+  const excludedCount = transactions.filter((t) => internalIds.has(t.id)).length;
+  const months = Array.from(new Set(transactions.map((t) => t.date.slice(0, 7)))).sort().reverse();
 
   const filteredTransactions = transactions
     .filter((tx) => {
-      if (hideInternal && internalIds.has(tx.id)) return false;
+      if (selectedMonth !== 'all' && tx.date.slice(0, 7) !== selectedMonth) return false;
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
         const haystack = [tx.description, tx.note, tx.category, tx.details?.counterpartyName, tx.details?.counterpartyIban, tx.details?.remittance]
@@ -151,6 +156,23 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="relative">
+              <CalendarDays className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2 pointer-events-none" />
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                aria-label="Mesiac"
+                className="bg-zinc-950 border border-zinc-700 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none"
+              >
+                <option value="all">Všetky mesiace</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {SHOW_CSV_EXPORT && (
             <button
               onClick={handleExportCsv}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium border border-zinc-700 transition"
@@ -158,6 +180,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
             </button>
+            )}
             <button
               onClick={onOpenManualModal}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition"
@@ -214,24 +237,17 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-300">
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={hideInternal}
-              onChange={(e) => setHideInternal(e.target.checked)}
-              className="accent-sky-500"
-            />
-            <span>
-              Skryť prevody medzi vlastnými účtami
-              <span className="text-zinc-500"> ({internalCount})</span>
-            </span>
-          </label>
           <select value={selectedOwner} onChange={(e) => setSelectedOwner(e.target.value)} className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1 text-zinc-200 focus:outline-none">
             <option value="all">Všetci platitelia</option>
             <option value="partner1">{p1.name}</option>
             <option value="partner2">{p2.name}</option>
             <option value="joint">Spoločný účet</option>
           </select>
+          {excludedCount > 0 && (
+            <span className="text-zinc-500">
+              Vynechané z mesačnej analýzy: {excludedCount} (ostávajú v tabuľke)
+            </span>
+          )}
           {rules.length > 0 && (
             <button onClick={() => setShowRules((v) => !v)} className="text-zinc-400 hover:text-white underline underline-offset-2">
               Zapamätané pravidlá ({rules.length})
@@ -274,7 +290,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <tr className="border-b border-zinc-800 bg-zinc-950/70 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
                 <th className="py-2.5 px-3">Dátum</th>
                 <th className="py-2.5 px-3">Popis / Protistrana</th>
-                <th className="py-2.5 px-3">Zaradenie</th>
                 <th className="py-2.5 px-3">Kategória</th>
                 <th className="py-2.5 px-3">Účet</th>
                 <th className="py-2.5 px-3 text-right">Suma</th>
@@ -284,7 +299,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             <tbody className="divide-y divide-zinc-800/60 text-xs text-zinc-200">
               {filteredTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-zinc-500">
+                  <td colSpan={6} className="py-8 text-center text-zinc-500">
                     Nenašli sa žiadne transakcie.
                   </td>
                 </tr>
@@ -292,7 +307,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 filteredTransactions.map((tx) => {
                   const account = accounts.find((a) => a.id === tx.accountId);
                   const ownerObj = tx.paidByOwnerId === 'partner1' ? p1 : tx.paidByOwnerId === 'partner2' ? p2 : null;
-                  const ownerConf = getOwnerConfig(tx.paidByOwnerId);
                   const catColor = getCategoryColor(tx.category);
                   const isInternal = internalIds.has(tx.id);
                   const incomeTag = effectiveIncomeTag(tx);
@@ -321,7 +335,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             )}
                             {isInternal && (
                               <span className="px-1.5 rounded text-[10px] bg-zinc-800 text-zinc-300 border border-zinc-700 inline-flex items-center gap-1">
-                                <ArrowLeftRight className="w-2.5 h-2.5" /> Medzi účtami
+                                <ArrowLeftRight className="w-2.5 h-2.5" /> Mimo analýzy
                               </span>
                             )}
                             {incomeTag !== 'none' && !isInternal && (
@@ -342,25 +356,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                           {d?.counterpartyIban && <div className="text-[11px] text-zinc-500 font-mono mt-0.5">{d.counterpartyIban}</div>}
                           {tx.note && <div className="text-[11px] text-zinc-500 italic mt-0.5 line-clamp-1">{tx.note}</div>}
                         </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          {tx.type === 'expense' ? (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleShared(tx.id);
-                              }}
-                              title="Kliknutím prepnete Spoločné / Súkromné"
-                              className={`px-2 py-0.5 rounded text-[10px] font-medium border transition ${
-                                tx.isShared ? 'bg-sky-500/15 text-sky-300 border-sky-500/30' : 'bg-zinc-950 text-zinc-400 border-zinc-800'
-                              }`}
-                            >
-                              {tx.isShared ? <Share2 className="w-2.5 h-2.5 text-sky-400 inline mr-1" /> : <Lock className="w-2.5 h-2.5 text-zinc-400 inline mr-1" />}
-                              <span>{tx.isShared ? 'Spoločné' : 'Súkromné'}</span>
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-zinc-500">Príjem</span>
-                          )}
-                        </td>
                         <td className="py-2.5 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <span className="flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: catColor }} />
@@ -379,9 +374,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                           </span>
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="text-zinc-200">{account?.name || 'Účet'}</div>
-                          <span className={`inline-block mt-0.5 px-1.5 rounded text-[10px] border font-mono ${ownerConf.bgClass}`}>
-                            {ownerObj ? ownerObj.name : 'Spoločný účet'}
+                          <span
+                            className="inline-block px-1.5 py-0.5 rounded text-[11px] border"
+                            style={ownerBadgeStyle(tx.paidByOwnerId)}
+                            title={ownerObj ? ownerObj.name : 'Spoločný účet'}
+                          >
+                            {account?.name || (ownerObj ? ownerObj.name : 'Spoločný účet')}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap font-mono font-bold">
@@ -406,7 +404,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                       {isExpanded && (
                         <tr className="bg-zinc-950/60">
-                          <td colSpan={7} className="px-4 py-4">
+                          <td colSpan={6} className="px-4 py-4">
                             <div className="grid gap-5 lg:grid-cols-2">
                               {/* Podrobnosti z banky */}
                               <div>
@@ -495,8 +493,32 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   </select>
                                 </div>
 
+                                {tx.type === 'expense' && (
+                                  <div>
+                                    <div className="text-zinc-500 mb-1">Spoločný alebo súkromný výdavok</div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {[true, false].map((shared) => (
+                                        <button
+                                          key={String(shared)}
+                                          onClick={() => {
+                                            if (tx.isShared !== shared) onToggleShared(tx.id);
+                                          }}
+                                          className={`px-2.5 py-1 rounded-md border transition inline-flex items-center gap-1 ${
+                                            tx.isShared === shared
+                                              ? 'bg-sky-500/20 text-sky-200 border-sky-500/50'
+                                              : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-zinc-500'
+                                          }`}
+                                        >
+                                          {shared ? <Share2 className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                                          {shared ? 'Spoločné' : 'Súkromné'}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
                                 <div>
-                                  <div className="text-zinc-500 mb-1">Prevod medzi vlastnými účtami</div>
+                                  <div className="text-zinc-500 mb-1">Vynechať z mesačnej analýzy (napr. prevod medzi vlastnými účtami)</div>
                                   <div className="flex flex-wrap gap-1.5">
                                     <button
                                       onClick={() => onClassify(tx.id, { internalTransfer: true }, remember)}
@@ -504,7 +526,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                         isInternal ? 'bg-sky-500/20 text-sky-200 border-sky-500/50' : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-zinc-500'
                                       }`}
                                     >
-                                      Áno, skryť z výdavkov
+                                      Áno, vynechať
                                     </button>
                                     <button
                                       onClick={() => onClassify(tx.id, { internalTransfer: false }, remember)}
@@ -516,7 +538,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                     </button>
                                   </div>
                                   {isInternal && tx.internalTransfer === undefined && (
-                                    <div className="text-zinc-500 mt-1">Rozpoznané automaticky (rovnaká suma odišla z jedného a prišla na iný váš účet).</div>
+                                    <div className="text-zinc-500 mt-1">Rozpoznané automaticky ako prevod medzi vašimi účtami (rovnaká suma odišla z jedného a prišla na iný). Transakcia ostáva v tabuľke, len sa nezaráta do mesačnej analýzy.</div>
                                   )}
                                 </div>
                               </div>

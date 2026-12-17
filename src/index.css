@@ -1,1 +1,22 @@
 @import "tailwindcss";
+
+/* Farby partnerov – nastaviteľné v Nastaveniach (App ich zapíše do --p1 / --p2) */
+:root {
+  --p1: #8b5cf6;
+  --p2: #f59e0b;
+}
+
+@theme inline {
+  --color-p1-100: color-mix(in oklab, var(--p1) 20%, white);
+  --color-p1-300: color-mix(in oklab, var(--p1) 55%, white);
+  --color-p1-400: color-mix(in oklab, var(--p1) 80%, white);
+  --color-p1-500: var(--p1);
+  --color-p1-700: color-mix(in oklab, var(--p1) 70%, black);
+  --color-p1-950: color-mix(in oklab, var(--p1) 25%, black);
+  --color-p2-100: color-mix(in oklab, var(--p2) 20%, white);
+  --color-p2-300: color-mix(in oklab, var(--p2) 55%, white);
+  --color-p2-400: color-mix(in oklab, var(--p2) 80%, white);
+  --color-p2-500: var(--p2);
+  --color-p2-700: color-mix(in oklab, var(--p2) 70%, black);
+  --color-p2-950: color-mix(in oklab, var(--p2) 25%, black);
+}

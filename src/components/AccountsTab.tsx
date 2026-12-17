@@ -94,13 +94,13 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             <span className="text-xs font-normal text-zinc-500">účtov</span>
           </div>
           <div className="text-[11px] text-zinc-500 mt-1 flex items-center gap-2">
-            <span className="flex items-center gap-1 text-violet-400 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+            <span className="flex items-center gap-1 text-p1-400 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-p1-400" />
               {p1.name}
             </span>
             <span>•</span>
-            <span className="flex items-center gap-1 text-amber-400 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            <span className="flex items-center gap-1 text-p2-400 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-p2-400" />
               {p2.name}
             </span>
             <span>•</span>
@@ -175,22 +175,22 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             onClick={() => setFilterOwner('partner1')}
             className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition ${
               filterOwner === 'partner1'
-                ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40 font-medium'
-                : 'text-zinc-400 hover:text-violet-300'
+                ? 'bg-p1-500/20 text-p1-300 border border-p1-500/40 font-medium'
+                : 'text-zinc-400 hover:text-p1-300'
             }`}
           >
-            <span className="w-2 h-2 rounded-full bg-violet-400" />
+            <span className="w-2 h-2 rounded-full bg-p1-400" />
             <span>{p1.name}</span>
           </button>
           <button
             onClick={() => setFilterOwner('partner2')}
             className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition ${
               filterOwner === 'partner2'
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-medium'
-                : 'text-zinc-400 hover:text-amber-300'
+                ? 'bg-p2-500/20 text-p2-300 border border-p2-500/40 font-medium'
+                : 'text-zinc-400 hover:text-p2-300'
             }`}
           >
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span className="w-2 h-2 rounded-full bg-p2-400" />
             <span>{p2.name}</span>
           </button>
           <button
@@ -250,13 +250,13 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 isShared 
                   ? 'border-sky-500/30 shadow-sm' 
                   : acc.ownerId === 'partner1'
-                  ? 'border-violet-500/30'
-                  : 'border-amber-500/30'
+                  ? 'border-p1-500/30'
+                  : 'border-p2-500/30'
               }`}
             >
               <div 
                 className="absolute top-0 left-0 right-0 h-1" 
-                style={{ backgroundColor: acc.color || ownerConf.hex }}
+                style={{ backgroundColor: ownerConf.hex }}
               />
 
               <div>
@@ -265,9 +265,9 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     <div 
                       className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs border"
                       style={{ 
-                        backgroundColor: `${acc.color || ownerConf.hex}20`,
-                        borderColor: `${acc.color || ownerConf.hex}40`,
-                        color: acc.color || ownerConf.hex,
+                        backgroundColor: `${ownerConf.hex}20`,
+                        borderColor: `${ownerConf.hex}40`,
+                        color: ownerConf.hex,
                       }}
                     >
                       <Building2 className="w-4 h-4" />
@@ -337,7 +337,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   <span className="text-zinc-400 flex items-center gap-1.5">
                     <span 
                       className="w-2 h-2 rounded-full" 
-                      style={{ backgroundColor: acc.color || ownerConf.hex }} 
+                      style={{ backgroundColor: ownerConf.hex }} 
                     />
                     Vlastník:
                   </span>

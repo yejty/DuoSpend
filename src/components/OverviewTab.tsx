@@ -17,8 +17,8 @@ interface OverviewTabProps {
 }
 
 const PARTNER_STYLE = {
-  partner1: { text: 'text-violet-300', strong: 'text-violet-100', border: 'border-violet-500/30', dot: 'bg-violet-400', bar: 'bg-violet-500' },
-  partner2: { text: 'text-amber-300', strong: 'text-amber-100', border: 'border-amber-500/30', dot: 'bg-amber-400', bar: 'bg-amber-500' },
+  partner1: { text: 'text-p1-300', strong: 'text-p1-100', border: 'border-p1-500/30', dot: 'bg-p1-400', bar: 'bg-p1-500' },
+  partner2: { text: 'text-p2-300', strong: 'text-p2-100', border: 'border-p2-500/30', dot: 'bg-p2-400', bar: 'bg-p2-500' },
 } as const;
 
 const pct = (r: number) => `${(r * 100).toFixed(1)} %`;

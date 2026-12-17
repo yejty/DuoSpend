@@ -1,3 +1,4 @@
+import type React from 'react';
 import { Category, OwnerId, SavingsCategory } from '../types';
 
 export const CATEGORY_COLORS: Record<Category, string> = {
@@ -70,21 +71,21 @@ export const OWNER_COLORS = {
     name: 'Partner A',
     shortLabel: 'Partner A',
     hex: '#8b5cf6', // Violet
-    bgClass: 'bg-violet-500/10 text-violet-400 border-violet-500/30',
-    badgeClass: 'bg-violet-950/80 text-violet-300 border-violet-700/60',
-    accentText: 'text-violet-400',
-    accentBorder: 'border-violet-500/50',
-    avatarBg: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+    bgClass: 'bg-p1-500/10 text-p1-400 border-p1-500/30',
+    badgeClass: 'bg-p1-950/80 text-p1-300 border-p1-700/60',
+    accentText: 'text-p1-400',
+    accentBorder: 'border-p1-500/50',
+    avatarBg: 'bg-p1-500/20 text-p1-300 border-p1-500/40',
   },
   partner2: {
     name: 'Partner B',
     shortLabel: 'Partner B',
     hex: '#f59e0b', // Amber
-    bgClass: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
-    badgeClass: 'bg-amber-950/80 text-amber-300 border-amber-700/60',
-    accentText: 'text-amber-400',
-    accentBorder: 'border-amber-500/50',
-    avatarBg: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    bgClass: 'bg-p2-500/10 text-p2-400 border-p2-500/30',
+    badgeClass: 'bg-p2-950/80 text-p2-300 border-p2-700/60',
+    accentText: 'text-p2-400',
+    accentBorder: 'border-p2-500/50',
+    avatarBg: 'bg-p2-500/20 text-p2-300 border-p2-500/40',
   },
 };
 
@@ -96,4 +97,47 @@ export function getOwnerConfig(ownerId: OwnerId) {
   if (ownerId === 'partner2') return OWNER_COLORS.partner2;
   if (ownerId === 'partner1') return OWNER_COLORS.partner1;
   return OWNER_COLORS.joint;
+}
+
+/** Predvoľby farieb, z ktorých si partneri vyberajú v Nastaveniach (spoločný účet má modrú). */
+export const PARTNER_COLOR_PRESETS = [
+  '#8b5cf6', // fialová
+  '#f59e0b', // jantárová
+  '#ec4899', // ružová
+  '#10b981', // smaragdová
+  '#ef4444', // červená
+  '#f97316', // oranžová
+  '#84cc16', // limetková
+  '#14b8a6', // tyrkysová
+  '#6366f1', // indigová
+  '#a855f7', // purpurová
+];
+
+export const DEFAULT_PARTNER_COLORS = { partner1: '#8b5cf6', partner2: '#f59e0b' } as const;
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** Bezpečná farba partnera: platný #rrggbb, inak predvolená. */
+export function partnerColor(id: 'partner1' | 'partner2', color?: string): string {
+  return color && HEX_RE.test(color) ? color : DEFAULT_PARTNER_COLORS[id];
+}
+
+/**
+ * Prenesie zvolené farby partnerov do celej aplikácie: hex pre grafy a inline štýly
+ * a CSS premenné --p1 / --p2, z ktorých berú farbu triedy p1-* a p2-*.
+ */
+export function applyPartnerColors(partners: { id: OwnerId; avatarColor?: string }[]) {
+  for (const id of ['partner1', 'partner2'] as const) {
+    const hex = partnerColor(id, partners.find((p) => p.id === id)?.avatarColor);
+    OWNER_COLORS[id].hex = hex;
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty(id === 'partner1' ? '--p1' : '--p2', hex);
+    }
+  }
+}
+
+/** Farebný štítok vlastníka (pozadie, rámik a text z jeho farby). */
+export function ownerBadgeStyle(ownerId: OwnerId): React.CSSProperties {
+  const hex = getOwnerConfig(ownerId).hex;
+  return { backgroundColor: `${hex}1f`, borderColor: `${hex}59`, color: hex };
 }

@@ -23,6 +23,7 @@ import { WarrantyArchiveModal } from './components/WarrantyArchiveModal';
 import { bankingApi, BankImportResult, BankTx, maskIban, serverSyncApi, SyncRunStatus, trading212Api, Trading212SyncResult } from './utils/banking';
 import { mergeBankTransactions as mergeBankTxs } from './utils/bankMerge';
 import { useServerSync } from './utils/serverSync';
+import { applyPartnerColors, partnerColor } from './utils/themeColors';
 import { applyRules, detectInternalTransfers, rememberIncomeTag, ruleMatches, txMatchKey, txMatchLabel } from './utils/transactionRules';
 
 const STORAGE_KEY_AI_ENABLED = 'duospend_ai_enabled';
@@ -50,7 +51,7 @@ const isUnconfiguredCouple = (list: PartnerProfile[]) =>
   list.length > 0 && list.every((p) => EMPTY_PARTNERS.some((e) => e.id === p.id && e.name === p.name));
 
 const normalizePartners = (list: PartnerProfile[]): PartnerProfile[] =>
-  list.map((p) => ({ ...p, avatarColor: p.id === 'partner1' ? '#8b5cf6' : '#f59e0b' }));
+  list.map((p) => (p.id === 'joint' ? p : { ...p, avatarColor: partnerColor(p.id, p.avatarColor) }));
 
 const normalizeAccounts = (list: BankAccount[]): BankAccount[] =>
   list.map((a) => {
@@ -97,6 +98,8 @@ export default function App() {
 
   // Spoločné dáta páru – zdroj pravdy je server (/api/data)
   const [partners, setPartners] = useState<PartnerProfile[]>(EMPTY_PARTNERS);
+  // Zvolené farby partnerov platia pre celú aplikáciu (grafy aj štítky) ešte pred vykreslením kariet.
+  applyPartnerColors(partners);
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [monthlyIncomes, setMonthlyIncomes] = useState<MonthlyIncomeRecord[]>([]);

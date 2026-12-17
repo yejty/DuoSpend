@@ -2,6 +2,39 @@ import React, { useState } from 'react';
 import { Settings, X, Users } from 'lucide-react';
 import { PartnerProfile } from '../types';
 import { formatCurrency } from '../utils/calculations';
+import { PARTNER_COLOR_PRESETS, partnerColor } from '../utils/themeColors';
+
+function ColorPicker({ value, onChange, label }: { value: string; onChange: (c: string) => void; label: string }) {
+  return (
+    <div>
+      <div className="block text-[11px] text-zinc-400 mb-1">Farba</div>
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={`Farba – ${label}`}>
+        {PARTNER_COLOR_PRESETS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={value.toLowerCase() === c}
+            aria-label={c}
+            onClick={() => onChange(c)}
+            className={`w-5 h-5 rounded-full border-2 transition ${value.toLowerCase() === c ? 'border-white scale-110' : 'border-transparent hover:scale-110'}`}
+            style={{ backgroundColor: c }}
+          />
+        ))}
+        <label className="relative w-5 h-5 rounded-full border border-dashed border-zinc-500 overflow-hidden cursor-pointer" title="Vlastná farba">
+          <input
+            type="color"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="absolute inset-0 opacity-0 cursor-pointer"
+            aria-label={`Vlastná farba – ${label}`}
+          />
+          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-zinc-400">+</span>
+        </label>
+      </div>
+    </div>
+  );
+}
 
 interface CoupleSettingsModalProps {
   isOpen: boolean;
@@ -25,11 +58,11 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
 
   const [name1, setName1] = useState(p1.name);
   const [income1, setIncome1] = useState(p1.defaultMonthlyIncome.toString());
-  const [color1, setColor1] = useState(p1.avatarColor);
+  const [color1, setColor1] = useState(partnerColor('partner1', p1.avatarColor));
 
   const [name2, setName2] = useState(p2.name);
   const [income2, setIncome2] = useState(p2.defaultMonthlyIncome.toString());
-  const [color2, setColor2] = useState(p2.avatarColor);
+  const [color2, setColor2] = useState(partnerColor('partner2', p2.avatarColor));
 
   if (!isOpen) return null;
 
@@ -70,7 +103,7 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
                 Nastavenia profilov páru
               </h3>
               <p className="text-xs text-zinc-400">
-                Mená a predvolené mesačné príjmy v eurách (€)
+                Mená, farby a predvolené mesačné príjmy v eurách (€)
               </p>
             </div>
           </div>
@@ -84,9 +117,9 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSave} className="p-4 space-y-3.5 text-xs">
-          <div className="p-3 rounded-lg bg-zinc-950 border border-violet-500/30 space-y-2">
-            <div className="flex items-center gap-1.5 font-semibold text-violet-300">
-              <span className="w-2.5 h-2.5 rounded-full bg-violet-400" />
+          <div className="p-3 rounded-lg bg-zinc-950 border space-y-2" style={{ borderColor: `${color1}4d` }}>
+            <div className="flex items-center gap-1.5 font-semibold" style={{ color: color1 }}>
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color1 }} />
               <span>{name1 || 'Partner A'}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -111,11 +144,12 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
                 />
               </div>
             </div>
+            <ColorPicker value={color1} onChange={setColor1} label={name1 || 'Partner A'} />
           </div>
 
-          <div className="p-3 rounded-lg bg-zinc-950 border border-amber-500/30 space-y-2">
-            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+          <div className="p-3 rounded-lg bg-zinc-950 border space-y-2" style={{ borderColor: `${color2}4d` }}>
+            <div className="flex items-center gap-1.5 font-semibold" style={{ color: color2 }}>
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color2 }} />
               <span>{name2 || 'Partner B'}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -140,12 +174,13 @@ export const CoupleSettingsModal: React.FC<CoupleSettingsModalProps> = ({
                 />
               </div>
             </div>
+            <ColorPicker value={color2} onChange={setColor2} label={name2 || 'Partner B'} />
           </div>
 
           <div className="p-2.5 bg-zinc-950 rounded border border-zinc-800 flex justify-between text-xs">
             <span className="text-zinc-400">Predvolený pomer príjmov:</span>
             <span className="font-semibold font-mono">
-              <span className="text-violet-400">{name1}: {p1Percent} %</span> &nbsp;|&nbsp; <span className="text-amber-400">{name2}: {p2Percent} %</span>
+              <span style={{ color: color1 }}>{name1}: {p1Percent} %</span> &nbsp;|&nbsp; <span style={{ color: color2 }}>{name2}: {p2Percent} %</span>
             </span>
           </div>
 
