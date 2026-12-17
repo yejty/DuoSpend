@@ -95,10 +95,8 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-30 bg-neutral-950/90 backdrop-blur border-b border-neutral-800/80">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex items-center gap-4 h-14">
-          <button onClick={() => setActiveTab('overview')} className="flex items-center gap-2 flex-shrink-0">
-            <span className="w-7 h-7 rounded-lg bg-emerald-400 text-neutral-950 flex items-center justify-center font-bold text-xs">
-              DS
-            </span>
+          <button onClick={() => setActiveTab('overview')} aria-label="DuoSpend – prehľad" className="flex items-center gap-2 flex-shrink-0">
+            <img src="/favicon.svg" alt="" aria-hidden="true" className="w-7 h-7" />
             <span className="text-sm font-semibold text-white hidden sm:inline">DuoSpend</span>
           </button>
 
