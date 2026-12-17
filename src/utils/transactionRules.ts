@@ -63,6 +63,22 @@ export function effectiveIncomeTag(tx: Transaction): IncomeTag {
   return tx.incomeTag ?? guessIncomeTag(tx);
 }
 
+/**
+ * Stravný príspevok niekedy príde predčasne – posledný pracovný deň predchádzajúceho
+ * mesiaca (napr. 30.10. namiesto 1.11., keď 31.10. je víkend/sviatok).
+ * Ak príde v posledných EARLY_MEAL_DAYS dňoch mesiaca, patrí do nasledujúceho mesiaca.
+ */
+const EARLY_MEAL_DAYS = 4;
+
+/** Mesiac (YYYY-MM), do ktorého sa príjem ráta v mesačnom prehľade */
+export function incomeMonthOf(tx: Transaction): string {
+  const month = tx.date.slice(0, 7);
+  if (effectiveIncomeTag(tx) !== 'meal') return month;
+  const [y, m, d] = tx.date.slice(0, 10).split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  return d > lastDay - EARLY_MEAL_DAYS ? shiftMonth(month, 1) : month;
+}
+
 export const INCOME_TAG_LABELS: Record<IncomeTag, string> = {
   salary: 'Výplata',
   meal: 'Stravný príspevok',
@@ -192,11 +208,15 @@ export function calculateMonthlyPlan(
 ): MonthlyPlan {
   const monthTxs = transactions.filter((t) => t.date.startsWith(month));
   const visible = monthTxs.filter((t) => !internalIds.has(t.id));
+  // príjmy podľa mesiaca, kam patria (predčasný stravný príspevok sa posúva do ďalšieho mesiaca)
+  const visibleIncome = transactions.filter(
+    (t) => t.type === 'income' && !internalIds.has(t.id) && incomeMonthOf(t) === month
+  );
 
   const build = (id: 'partner1' | 'partner2'): PartnerMonth => {
     const profile = partners.find((p) => p.id === id);
-    const incomeTxs = visible.filter(
-      (t) => t.type === 'income' && ownerOfTransaction(t, accounts) === id && effectiveIncomeTag(t) !== 'none'
+    const incomeTxs = visibleIncome.filter(
+      (t) => ownerOfTransaction(t, accounts) === id && effectiveIncomeTag(t) !== 'none'
     );
     const salary = incomeTxs.filter((t) => effectiveIncomeTag(t) === 'salary').reduce((s, t) => s + t.amount, 0);
     const meal = incomeTxs.filter((t) => effectiveIncomeTag(t) === 'meal').reduce((s, t) => s + t.amount, 0);
